@@ -1,26 +1,2352 @@
-!DOCTYPE html
-html lang=ru
-head
-  meta charset=UTF-8
-  meta name=viewport content=width=device-width, initial-scale=1.0
-  titleМой блокнотtitle
-  style
-    body { margin 0; font-family system-ui, sans-serif; background #f9f9f9; }
-    textarea {
-      width 100%; height 100vh; box-sizing border-box;
-      border none; outline none; padding 30px;
-      font-size 18px; line-height 1.6; resize none; background transparent;
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Документ без названия — Google Документы (Unlimited Tabs)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:ital,wght@0,400;0,500;0,700;1,400&family=PT+Serif:ital,wght@0,400;0,700;1,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400,0..1,0" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg-app: #F9FBFD;
+      --bg-toolbar: #EDF2FA;
+      --bg-sidebar: #F9FBFD;
+      --border-subtle: #E1E5EA;
+      --accent-blue: #0B57D0;
+      --accent-blue-bg: #D3E3FD;
+      --text-primary: #1F1F1F;
+      --text-secondary: #444746;
+      --hover-bg: rgba(68, 71, 70, 0.08);
     }
-  style
-head
-body
-  textarea id=note placeholder=Начните писать здесь... Всё сохраняется автоматически.textarea
-  script
-    const note = document.getElementById('note');
-    note.value = localStorage.getItem('my_github_note')  '';
-    note.addEventListener('input', () = {
-      localStorage.setItem('my_github_note', note.value);
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', 'Roboto', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      overflow: hidden;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 19px;
+      line-height: 1;
+      vertical-align: middle;
+    }
+
+    .material-symbols-outlined.filled {
+      font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+
+    /* Scrollbars */
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #C4C7C5;
+      border-radius: 999px;
+      border: 2px solid transparent;
+      background-clip: content-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #8E918F;
+      border: 2px solid transparent;
+      background-clip: content-box;
+    }
+
+    /* Menu Dropdowns */
+    .menu-item-btn {
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 13.5px;
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: background 0.12s;
+      white-space: nowrap;
+    }
+    .menu-item-btn:hover, .menu-item-btn.active {
+      background-color: var(--hover-bg);
+    }
+
+    .dropdown-panel {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      min-width: 240px;
+      background: #FFFFFF;
+      border-radius: 8px;
+      box-shadow: 0 2px 6px 2px rgba(60, 64, 67, 0.15), 0 1px 2px 0 rgba(60, 64, 67, 0.3);
+      padding: 6px 0;
+      z-index: 1000;
+      display: none;
+    }
+    .dropdown-panel.open {
+      display: block;
+    }
+
+    .dropdown-option {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 16px;
+      font-size: 13.5px;
+      color: var(--text-primary);
+      cursor: pointer;
+      gap: 14px;
+    }
+    .dropdown-option:hover {
+      background-color: #F1F3F4;
+    }
+    .dropdown-option .shortcut {
+      font-size: 12px;
+      color: #747775;
+      margin-left: auto;
+    }
+    .dropdown-divider {
+      height: 1px;
+      background-color: #E1E5EA;
+      margin: 6px 0;
+    }
+
+    /* Toolbar Buttons */
+    .tb-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 28px;
+      height: 28px;
+      padding: 0 5px;
+      border-radius: 4px;
+      color: #444746;
+      cursor: pointer;
+      transition: background 0.12s, color 0.12s;
+      position: relative;
+    }
+    .tb-btn:hover {
+      background-color: rgba(68, 71, 70, 0.08);
+      color: #1F1F1F;
+    }
+    .tb-btn.active {
+      background-color: var(--accent-blue-bg);
+      color: var(--accent-blue);
+    }
+    .tb-sep {
+      width: 1px;
+      height: 18px;
+      background-color: #C7C7C7;
+      margin: 0 4px;
+      flex-shrink: 0;
+    }
+
+    /* Ruler */
+    #ruler-container {
+      height: 24px;
+      background-color: #F9FBFD;
+      border-bottom: 1px solid #E1E5EA;
+      display: flex;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+      flex-shrink: 0;
+    }
+    #ruler-track {
+      width: 816px;
+      height: 100%;
+      background: #FFFFFF;
+      border-left: 1px solid #DADCE0;
+      border-right: 1px solid #DADCE0;
+      position: relative;
+      transform-origin: top center;
+    }
+    .ruler-margin-left, .ruler-margin-right {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background-color: #E8EAED;
+      pointer-events: none;
+    }
+    .ruler-margin-left {
+      left: 0;
+      width: 96px;
+    }
+    .ruler-margin-right {
+      right: 0;
+      width: 96px;
+    }
+
+    /* Document Page Canvas */
+    #editor-scroll-area {
+      flex: 1;
+      overflow: auto;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 20px 24px 80px 24px;
+      position: relative;
+      background-color: #F9FBFD;
+    }
+
+    #page-zoom-wrapper {
+      transform-origin: top center;
+      transition: transform 0.1s ease-out;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    #document-sheet {
+      width: 816px;
+      min-height: 1056px;
+      background-color: #FFFFFF;
+      box-shadow: 0 1px 3px 1px rgba(60, 64, 67, 0.15);
+      padding: 96px 96px;
+      outline: none;
+      color: #000000;
+      font-family: Arial, sans-serif;
+      font-size: 11pt;
+      line-height: 1.15;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+      user-select: text;
+      cursor: text;
+      position: relative;
+    }
+
+    /* Pageless mode */
+    #document-sheet.pageless {
+      width: 100%;
+      max-width: 1100px;
+      min-height: calc(100vh - 180px);
+      box-shadow: none;
+      border-radius: 8px;
+      padding: 48px 64px;
+    }
+
+    /* Typography inside editor */
+    #document-sheet h1 {
+      font-size: 20pt;
+      font-weight: 400;
+      margin: 16px 0 6px 0;
+      line-height: 1.2;
+      color: #000;
+    }
+    #document-sheet h2 {
+      font-size: 16pt;
+      font-weight: 400;
+      margin: 14px 0 5px 0;
+      line-height: 1.25;
+      color: #000;
+    }
+    #document-sheet h3 {
+      font-size: 14pt;
+      font-weight: 400;
+      color: #434343;
+      margin: 12px 0 4px 0;
+      line-height: 1.3;
+    }
+    #document-sheet .doc-title-style {
+      font-size: 26pt;
+      font-weight: 400;
+      margin: 0 0 8px 0;
+      line-height: 1.15;
+    }
+    #document-sheet .doc-subtitle-style {
+      font-size: 15pt;
+      color: #666666;
+      margin: 0 0 14px 0;
+    }
+    #document-sheet p {
+      margin: 0 0 8px 0;
+    }
+    #document-sheet ul {
+      list-style-type: disc;
+      padding-left: 28px;
+      margin: 4px 0 10px 0;
+    }
+    #document-sheet ol {
+      list-style-type: decimal;
+      padding-left: 28px;
+      margin: 4px 0 10px 0;
+    }
+    #document-sheet ul.checklist {
+      list-style: none;
+      padding-left: 8px;
+    }
+    #document-sheet ul.checklist li {
+      position: relative;
+      padding-left: 24px;
+      margin-bottom: 4px;
+    }
+    #document-sheet ul.checklist li::before {
+      content: "☐";
+      position: absolute;
+      left: 0;
+      cursor: pointer;
+      color: #444746;
+      font-size: 14pt;
+      line-height: 1;
+    }
+    #document-sheet ul.checklist li.checked {
+      text-decoration: line-through;
+      color: #747775;
+    }
+    #document-sheet ul.checklist li.checked::before {
+      content: "☑";
+      color: #0B57D0;
+    }
+
+    #document-sheet table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 12px 0;
+    }
+    #document-sheet td, #document-sheet th {
+      border: 1px solid #000000;
+      padding: 6px 8px;
+      min-width: 40px;
+      vertical-align: top;
+    }
+
+    #document-sheet hr.page-break {
+      border: none;
+      border-top: 2px dashed #9AA0A6;
+      margin: 28px -96px;
+      position: relative;
+    }
+    #document-sheet hr.page-break::after {
+      content: "Разрыв страницы";
+      position: absolute;
+      top: -10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #F1F3F4;
+      color: #5F6368;
+      font-size: 10px;
+      padding: 1px 8px;
+      border-radius: 999px;
+      border: 1px solid #DADCE0;
+    }
+
+    #document-sheet img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+    #document-sheet img.selected-img {
+      outline: 2px solid #0B57D0;
+    }
+
+    .comment-highlight {
+      background-color: #FEF7E0;
+      border-bottom: 2px solid #F9AB00;
+      cursor: pointer;
+    }
+    .comment-highlight.active-comment {
+      background-color: #FDE293;
+    }
+
+    /* Left Sidebar Tabs */
+    .tab-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      color: #1F1F1F;
+      cursor: pointer;
+      transition: background-color 0.15s;
+      position: relative;
+    }
+    .tab-pill:hover {
+      background-color: rgba(68, 71, 70, 0.08);
+    }
+    .tab-pill.active {
+      background-color: #D3E3FD;
+      color: #041E49;
+      font-weight: 500;
+    }
+    .tab-pill .tab-actions {
+      opacity: 0;
+      transition: opacity 0.15s;
+    }
+    .tab-pill:hover .tab-actions, .tab-pill.active .tab-actions {
+      opacity: 1;
+    }
+
+    /* Table Grid Picker */
+    .grid-cell {
+      width: 16px;
+      height: 16px;
+      border: 1px solid #DADCE0;
+      background: #FFF;
+      cursor: pointer;
+    }
+    .grid-cell.highlighted {
+      background: #D3E3FD;
+      border-color: #0B57D0;
+    }
+
+    /* Print styling */
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #document-sheet, #document-sheet * {
+        visibility: visible;
+      }
+      #document-sheet {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        box-shadow: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- TOP APPLICATION BAR -->
+  <header class="bg-[#F9FBFD] px-3 pt-2 pb-1 flex items-center justify-between gap-2 shrink-0">
+    <!-- Left: Docs Icon + Title + Star + Status + Menu Bar -->
+    <div class="flex items-center gap-2 min-w-0 flex-1">
+      <!-- Google Docs Logo SVG -->
+      <div class="w-10 h-10 rounded-lg flex items-center justify-center hover:bg-black/5 cursor-pointer shrink-0" title="Главная страница Документов" onclick="showToast('Все вкладки сохраняются локально в браузере')">
+        <svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M17.5 0H3.5C1.575 0 0 1.575 0 3.5V32.5C0 34.425 1.575 36 3.5 36H24.5C26.425 36 28 34.425 28 32.5V10.5L17.5 0Z" fill="#4285F4"/>
+          <path d="M17.5 0L28 10.5H17.5V0Z" fill="#A1C2FA"/>
+          <path d="M7 16H21V18H7V16ZM7 20.5H21V22.5H7V20.5ZM7 25H16V27H7V25Z" fill="white"/>
+        </svg>
+      </div>
+
+      <div class="flex flex-col min-w-0 flex-1">
+        <!-- Title Row -->
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <input
+            id="doc-title-input"
+            type="text"
+            value="Документ без названия"
+            aria-label="Название документа"
+            class="text-[18px] leading-6 font-normal text-[#1F1F1F] bg-transparent border border-transparent hover:border-[#747775] focus:border-[#0B57D0] focus:bg-white rounded px-1.5 py-0 outline-none max-w-[320px] sm:max-w-[440px] truncate"
+          />
+          <button id="star-btn" class="tb-btn rounded-full" title="Пометить">
+            <span class="material-symbols-outlined text-[18px]">star</span>
+          </button>
+          <button onclick="openBackupModal()" class="tb-btn rounded-full" title="Экспорт / Импорт JSON для GitHub">
+            <span class="material-symbols-outlined text-[18px]">folder</span>
+          </button>
+          <div id="save-status" class="flex items-center gap-1 text-xs text-[#444746] px-2 py-0.5 rounded hover:bg-black/5 cursor-pointer" title="Все изменения автоматически сохраняются в LocalStorage">
+            <span class="material-symbols-outlined text-[16px] text-[#444746]">cloud_done</span>
+            <span class="hidden sm:inline">Сохранено на устройстве</span>
+          </div>
+        </div>
+
+        <!-- Menu Bar Row -->
+        <nav id="main-menubar" class="flex items-center gap-0.5 mt-0.5 relative flex-wrap">
+          <!-- Файл -->
+          <div class="relative menu-group">
+            <div class="menu-item-btn" data-menu="menu-file">Файл</div>
+            <div id="menu-file" class="dropdown-panel">
+              <div class="dropdown-option" onclick="createNewDocument()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">description</span>Создать новый документ</span>
+              </div>
+              <div class="dropdown-option" onclick="addNewTab()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">tab_new_right</span>Новая вкладка</span>
+                <span class="shortcut">Alt+T</span>
+              </div>
+              <div class="dropdown-option" onclick="triggerFileImport()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">folder_open</span>Открыть (.html, .txt, .json)</span>
+                <span class="shortcut">Ctrl+O</span>
+              </div>
+              <div class="dropdown-divider"></div>
+              <div class="dropdown-option" onclick="downloadAs('html')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">html</span>Скачать как HTML (.html)</span>
+              </div>
+              <div class="dropdown-option" onclick="downloadAs('doc')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">article</span>Скачать как Word (.doc)</span>
+              </div>
+              <div class="dropdown-option" onclick="downloadAs('txt')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">text_snippet</span>Скачать как текст (.txt)</span>
+              </div>
+              <div class="dropdown-option" onclick="exportAllJSON()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">data_object</span>Скачать все вкладки (.json)</span>
+              </div>
+              <div class="dropdown-divider"></div>
+              <div class="dropdown-option" onclick="window.print()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">print</span>Печать</span>
+                <span class="shortcut">Ctrl+P</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Правка -->
+          <div class="relative menu-group">
+            <div class="menu-item-btn" data-menu="menu-edit">Правка</div>
+            <div id="menu-edit" class="dropdown-panel">
+              <div class="dropdown-option" onclick="execCmd('undo')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">undo</span>Отменить</span>
+                <span class="shortcut">Ctrl+Z</span>
+              </div>
+              <div class="dropdown-option" onclick="execCmd('redo')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">redo</span>Повторить</span>
+                <span class="shortcut">Ctrl+Y</span>
+              </div>
+              <div class="dropdown-divider"></div>
+              <div class="dropdown-option" onclick="clipboardAction('cut')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">content_cut</span>Вырезать</span>
+                <span class="shortcut">Ctrl+X</span>
+              </div>
+              <div class="dropdown-option" onclick="clipboardAction('copy')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">content_copy</span>Копировать</span>
+                <span class="shortcut">Ctrl+C</span>
+              </div>
+              <div class="dropdown-option" onclick="execCmd('selectAll')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">select_all</span>Выделить всё</span>
+                <span class="shortcut">Ctrl+A</span>
+              </div>
+              <div class="dropdown-divider"></div>
+              <div class="dropdown-option" onclick="openFindReplaceModal()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">find_replace</span>Найти и заменить</span>
+                <span class="shortcut">Ctrl+H</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Вид -->
+          <div class="relative menu-group">
+            <div class="menu-item-btn" data-menu="menu-view">Вид</div>
+            <div id="menu-view" class="dropdown-panel">
+              <div class="dropdown-option" onclick="togglePageMode()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined" id="check-pagemode">check</span>Разметка страницы</span>
+              </div>
+              <div class="dropdown-option" onclick="toggleRuler()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined" id="check-ruler">check</span>Показать линейку</span>
+              </div>
+              <div class="dropdown-option" onclick="toggleSidebar()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined" id="check-sidebar">check</span>Показать панель вкладок</span>
+              </div>
+              <div class="dropdown-divider"></div>
+              <div class="dropdown-option" onclick="toggleFullscreen()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">fullscreen</span>Полноэкранный режим</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Вставка -->
+          <div class="relative menu-group">
+            <div class="menu-item-btn" data-menu="menu-insert">Вставка</div>
+            <div id="menu-insert" class="dropdown-panel">
+              <div class="dropdown-option" onclick="openImageModal()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">image</span>Изображение</span>
+              </div>
+              <div class="dropdown-option" onclick="openTablePickerModal()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">table_chart</span>Таблица</span>
+              </div>
+              <div class="dropdown-option" onclick="openLinkModal()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">link</span>Ссылка</span>
+                <span class="shortcut">Ctrl+K</span>
+              </div>
+              <div class="dropdown-option" onclick="openEmojiModal()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">mood</span>Спецсимволы и эмодзи</span>
+              </div>
+              <div class="dropdown-divider"></div>
+              <div class="dropdown-option" onclick="insertHorizontalLine()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">horizontal_rule</span>Горизонтальная линия</span>
+              </div>
+              <div class="dropdown-option" onclick="insertPageBreak()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">insert_page_break</span>Разрыв страницы</span>
+                <span class="shortcut">Ctrl+Enter</span>
+              </div>
+              <div class="dropdown-divider"></div>
+              <div class="dropdown-option" onclick="openAddCommentModal()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">add_comment</span>Комментарий</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Формат -->
+          <div class="relative menu-group">
+            <div class="menu-item-btn" data-menu="menu-format">Формат</div>
+            <div id="menu-format" class="dropdown-panel">
+              <div class="dropdown-option" onclick="execCmd('bold')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">format_bold</span>Полужирный</span>
+                <span class="shortcut">Ctrl+B</span>
+              </div>
+              <div class="dropdown-option" onclick="execCmd('italic')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">format_italic</span>Курсив</span>
+                <span class="shortcut">Ctrl+I</span>
+              </div>
+              <div class="dropdown-option" onclick="execCmd('underline')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">format_underlined</span>Подчеркнутый</span>
+                <span class="shortcut">Ctrl+U</span>
+              </div>
+              <div class="dropdown-option" onclick="execCmd('strikeThrough')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">strikethrough_s</span>Зачеркнутый</span>
+              </div>
+              <div class="dropdown-option" onclick="execCmd('superscript')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">superscript</span>Надстрочный</span>
+              </div>
+              <div class="dropdown-option" onclick="execCmd('subscript')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">subscript</span>Подстрочный</span>
+              </div>
+              <div class="dropdown-divider"></div>
+              <div class="dropdown-option" onclick="applyTextStyle('H1')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">format_h1</span>Заголовок 1</span>
+              </div>
+              <div class="dropdown-option" onclick="applyTextStyle('H2')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">format_h2</span>Заголовок 2</span>
+              </div>
+              <div class="dropdown-option" onclick="applyTextStyle('H3')">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">format_h3</span>Заголовок 3</span>
+              </div>
+              <div class="dropdown-divider"></div>
+              <div class="dropdown-option" onclick="clearFormatting()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">format_clear</span>Очистить форматирование</span>
+                <span class="shortcut">Ctrl+\</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Инструменты -->
+          <div class="relative menu-group">
+            <div class="menu-item-btn" data-menu="menu-tools">Инструменты</div>
+            <div id="menu-tools" class="dropdown-panel">
+              <div class="dropdown-option" onclick="openWordCountModal()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">123</span>Статистика</span>
+                <span class="shortcut">Ctrl+Shift+C</span>
+              </div>
+              <div class="dropdown-option" onclick="toggleVoiceTyping()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">mic</span>Голосовой ввод</span>
+              </div>
+              <div class="dropdown-option" onclick="openFindReplaceModal()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">search</span>Поиск и замена</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Вкладки (Быстрый доступ к неограниченным вкладкам) -->
+          <div class="relative menu-group">
+            <div class="menu-item-btn text-[#0B57D0] font-medium" data-menu="menu-tabs">Вкладки (∞)</div>
+            <div id="menu-tabs" class="dropdown-panel">
+              <div class="dropdown-option" onclick="addNewTab()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[#0B57D0]">add_circle</span>Добавить новую вкладку</span>
+              </div>
+              <div class="dropdown-option" onclick="duplicateCurrentTab()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">content_copy</span>Дублировать текущую вкладку</span>
+              </div>
+              <div class="dropdown-option" onclick="renameCurrentTab()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">edit</span>Переименовать вкладку</span>
+              </div>
+              <div class="dropdown-divider"></div>
+              <div class="dropdown-option" onclick="exportAllJSON()">
+                <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">download</span>Резервная копия всех вкладок</span>
+              </div>
+            </div>
+          </div>
+        </nav>
+      </div>
+    </div>
+
+    <!-- Right: Comments, Backup/Share, Avatar -->
+    <div class="flex items-center gap-2 shrink-0">
+      <button id="toggle-comments-btn" onclick="toggleCommentsPanel()" class="tb-btn rounded-full w-9 h-9" title="Открыть историю комментариев">
+        <span class="material-symbols-outlined">comment</span>
+      </button>
+
+      <button onclick="openBackupModal()" class="flex items-center gap-2 bg-[#C2E7FF] hover:bg-[#B3D7EF] text-[#001D35] font-medium text-sm px-4 py-2 rounded-full transition shadow-xs cursor-pointer">
+        <span class="material-symbols-outlined text-[18px]">lock</span>
+        <span class="hidden sm:inline">Настройки доступа</span>
+      </button>
+
+      <div class="w-8 h-8 rounded-full bg-[#0B57D0] text-white flex items-center justify-center font-medium text-sm cursor-pointer ml-1" title="Локальный профиль GitHub Pages">
+        G
+      </div>
+    </div>
+  </header>
+
+  <!-- FORMATTING TOOLBAR (PILL BAR) -->
+  <div class="px-3 pb-1.5 shrink-0 bg-[#F9FBFD]">
+    <div class="bg-[#EDF2FA] rounded-full px-3 py-1 flex items-center gap-0.5 overflow-x-auto no-scrollbar">
+      <!-- Undo / Redo / Print -->
+      <button class="tb-btn" onclick="execCmd('undo')" title="Отменить (Ctrl+Z)">
+        <span class="material-symbols-outlined">undo</span>
+      </button>
+      <button class="tb-btn" onclick="execCmd('redo')" title="Повторить (Ctrl+Y)">
+        <span class="material-symbols-outlined">redo</span>
+      </button>
+      <button class="tb-btn" onclick="window.print()" title="Печать (Ctrl+P)">
+        <span class="material-symbols-outlined">print</span>
+      </button>
+
+      <div class="tb-sep"></div>
+
+      <!-- Zoom Selector -->
+      <select id="zoom-select" onchange="setZoom(this.value)" class="bg-transparent hover:bg-black/5 text-[13px] text-[#1F1F1F] rounded px-1.5 py-1 outline-none cursor-pointer" title="Масштаб">
+        <option value="0.5">50%</option>
+        <option value="0.75">75%</option>
+        <option value="0.9">90%</option>
+        <option value="1" selected>100%</option>
+        <option value="1.25">125%</option>
+        <option value="1.5">150%</option>
+        <option value="2">200%</option>
+      </select>
+
+      <div class="tb-sep"></div>
+
+      <!-- Text Style Dropdown -->
+      <select id="style-select" onchange="applyTextStyle(this.value)" class="bg-transparent hover:bg-black/5 text-[13px] text-[#1F1F1F] rounded px-2 py-1 outline-none cursor-pointer max-w-[145px]" title="Стили">
+        <option value="P">Обычный текст</option>
+        <option value="TITLE">Название</option>
+        <option value="SUBTITLE">Подзаголовок</option>
+        <option value="H1">Заголовок 1</option>
+        <option value="H2">Заголовок 2</option>
+        <option value="H3">Заголовок 3</option>
+      </select>
+
+      <div class="tb-sep"></div>
+
+      <!-- Font Family -->
+      <select id="font-select" onchange="applyFontFamily(this.value)" class="bg-transparent hover:bg-black/5 text-[13px] text-[#1F1F1F] rounded px-2 py-1 outline-none cursor-pointer max-w-[125px]" title="Шрифт">
+        <option value="Arial">Arial</option>
+        <option value="Roboto">Roboto</option>
+        <option value="Times New Roman">Times New Roman</option>
+        <option value="Georgia">Georgia</option>
+        <option value="PT Serif">PT Serif</option>
+        <option value="Courier New">Courier New</option>
+        <option value="Verdana">Verdana</option>
+        <option value="Tahoma">Tahoma</option>
+      </select>
+
+      <div class="tb-sep"></div>
+
+      <!-- Font Size (- input +) -->
+      <div class="flex items-center gap-0.5">
+        <button class="tb-btn w-6 h-6" onclick="changeFontSize(-1)" title="Уменьшить размер шрифта">
+          <span class="material-symbols-outlined text-[16px]">remove</span>
+        </button>
+        <input id="font-size-input" type="number" value="11" min="6" max="96" onchange="setFontSizePt(this.value)" class="w-8 h-6 text-center text-[13px] bg-transparent border border-[#C7C7C7] rounded bg-white outline-none focus:border-[#0B57D0]" title="Размер шрифта (pt)" />
+        <button class="tb-btn w-6 h-6" onclick="changeFontSize(1)" title="Увеличить размер шрифта">
+          <span class="material-symbols-outlined text-[16px]">add</span>
+        </button>
+      </div>
+
+      <div class="tb-sep"></div>
+
+      <!-- B I U S -->
+      <button id="btn-bold" class="tb-btn" onclick="execCmd('bold')" title="Полужирный (Ctrl+B)">
+        <span class="material-symbols-outlined">format_bold</span>
+      </button>
+      <button id="btn-italic" class="tb-btn" onclick="execCmd('italic')" title="Курсив (Ctrl+I)">
+        <span class="material-symbols-outlined">format_italic</span>
+      </button>
+      <button id="btn-underline" class="tb-btn" onclick="execCmd('underline')" title="Подчеркнутый (Ctrl+U)">
+        <span class="material-symbols-outlined">format_underlined</span>
+      </button>
+      <button id="btn-strike" class="tb-btn" onclick="execCmd('strikeThrough')" title="Зачеркнутый">
+        <span class="material-symbols-outlined">strikethrough_s</span>
+      </button>
+
+      <!-- Text Color -->
+      <label class="tb-btn cursor-pointer flex-col" title="Цвет текста">
+        <span class="material-symbols-outlined text-[17px]">format_color_text</span>
+        <span id="text-color-bar" class="w-4 h-1 bg-black rounded-xs -mt-0.5"></span>
+        <input type="color" value="#000000" onchange="setTextColor(this.value)" class="sr-only" />
+      </label>
+
+      <!-- Highlight Color -->
+      <label class="tb-btn cursor-pointer flex-col" title="Цвет выделения">
+        <span class="material-symbols-outlined text-[17px]">ink_highlighter</span>
+        <span id="hilite-color-bar" class="w-4 h-1 bg-yellow-300 rounded-xs -mt-0.5"></span>
+        <input type="color" value="#ffff00" onchange="setHighlightColor(this.value)" class="sr-only" />
+      </label>
+
+      <div class="tb-sep"></div>
+
+      <!-- Link, Comment, Image -->
+      <button class="tb-btn" onclick="openLinkModal()" title="Вставить ссылку (Ctrl+K)">
+        <span class="material-symbols-outlined">link</span>
+      </button>
+      <button class="tb-btn" onclick="openAddCommentModal()" title="Добавить комментарий">
+        <span class="material-symbols-outlined">add_comment</span>
+      </button>
+      <button class="tb-btn" onclick="openImageModal()" title="Вставить изображение">
+        <span class="material-symbols-outlined">image</span>
+      </button>
+
+      <div class="tb-sep"></div>
+
+      <!-- Alignment -->
+      <button id="btn-align-left" class="tb-btn" onclick="execCmd('justifyLeft')" title="По левому краю">
+        <span class="material-symbols-outlined">format_align_left</span>
+      </button>
+      <button id="btn-align-center" class="tb-btn" onclick="execCmd('justifyCenter')" title="По центру">
+        <span class="material-symbols-outlined">format_align_center</span>
+      </button>
+      <button id="btn-align-right" class="tb-btn" onclick="execCmd('justifyRight')" title="По правому краю">
+        <span class="material-symbols-outlined">format_align_right</span>
+      </button>
+      <button id="btn-align-justify" class="tb-btn" onclick="execCmd('justifyFull')" title="По ширине">
+        <span class="material-symbols-outlined">format_align_justify</span>
+      </button>
+
+      <!-- Line Spacing -->
+      <select id="line-spacing-select" onchange="setLineSpacing(this.value)" class="bg-transparent hover:bg-black/5 text-[12px] text-[#1F1F1F] rounded px-1 py-1 outline-none cursor-pointer" title="Межстрочный интервал">
+        <option value="1">1.0</option>
+        <option value="1.15" selected>1.15</option>
+        <option value="1.5">1.5</option>
+        <option value="2">2.0</option>
+      </select>
+
+      <div class="tb-sep"></div>
+
+      <!-- Lists & Indent -->
+      <button class="tb-btn" onclick="insertChecklist()" title="Контрольный список">
+        <span class="material-symbols-outlined">checklist</span>
+      </button>
+      <button class="tb-btn" onclick="execCmd('insertUnorderedList')" title="Маркированный список">
+        <span class="material-symbols-outlined">format_list_bulleted</span>
+      </button>
+      <button class="tb-btn" onclick="execCmd('insertOrderedList')" title="Нумерованный список">
+        <span class="material-symbols-outlined">format_list_numbered</span>
+      </button>
+      <button class="tb-btn" onclick="execCmd('outdent')" title="Уменьшить отступ">
+        <span class="material-symbols-outlined">format_indent_decrease</span>
+      </button>
+      <button class="tb-btn" onclick="execCmd('indent')" title="Увеличить отступ">
+        <span class="material-symbols-outlined">format_indent_increase</span>
+      </button>
+
+      <div class="tb-sep"></div>
+
+      <!-- Clear Formatting -->
+      <button class="tb-btn" onclick="clearFormatting()" title="Очистить форматирование">
+        <span class="material-symbols-outlined">format_clear</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- HORIZONTAL RULER -->
+  <div id="ruler-container">
+    <div id="ruler-track">
+      <div class="ruler-margin-left"></div>
+      <div class="ruler-margin-right"></div>
+      <canvas id="ruler-canvas" width="816" height="24"></canvas>
+    </div>
+  </div>
+
+  <!-- MAIN WORKSPACE: LEFT TABS SIDEBAR + DOCUMENT CANVAS + RIGHT COMMENTS PANEL -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- Floating Toggle Button when Sidebar is collapsed -->
+    <button id="expand-sidebar-btn" onclick="toggleSidebar()" class="hidden fixed left-3 top-[138px] z-30 w-9 h-9 rounded-full bg-white shadow-md border border-[#E1E5EA] flex items-center justify-center hover:bg-[#F1F3F4] cursor-pointer" title="Показать вкладки документа">
+      <span class="material-symbols-outlined">menu_open</span>
+    </button>
+
+    <!-- LEFT SIDEBAR: UNLIMITED DOCUMENT TABS & OUTLINE -->
+    <aside id="left-sidebar" class="w-[270px] bg-[#F9FBFD] border-r border-transparent hover:border-[#E1E5EA] flex flex-col shrink-0 transition-all duration-200 overflow-hidden">
+      <div class="px-3 pt-3 pb-2 flex items-center justify-between">
+        <div class="flex items-center gap-1.5">
+          <button onclick="toggleSidebar()" class="tb-btn rounded-full" title="Скрыть панель">
+            <span class="material-symbols-outlined text-[18px]">arrow_back</span>
+          </button>
+          <span class="text-xs font-semibold uppercase tracking-wider text-[#444746]">Вкладки документа</span>
+        </div>
+        <span id="tabs-counter-badge" class="text-[11px] font-medium bg-[#D3E3FD] text-[#041E49] px-2 py-0.5 rounded-full" title="Без ограничений на количество вкладок">∞</span>
+      </div>
+
+      <!-- Add Tab Button -->
+      <div class="px-3 pb-2">
+        <button onclick="addNewTab()" class="w-full flex items-center justify-between px-3 py-2 rounded-full bg-white hover:bg-[#EDF2FA] border border-[#DADCE0] text-sm font-medium text-[#1F1F1F] transition cursor-pointer shadow-2xs">
+          <span class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-[#0B57D0] text-[19px]">add</span>
+            Добавить вкладку
+          </span>
+          <span class="text-[11px] text-[#747775]">Без лимита</span>
+        </button>
+      </div>
+
+      <!-- Search Tabs Input -->
+      <div class="px-3 pb-2">
+        <div class="relative">
+          <span class="material-symbols-outlined text-[16px] text-[#747775] absolute left-2.5 top-2">search</span>
+          <input id="tab-search-input" type="text" placeholder="Поиск по вкладкам..." oninput="renderTabsList()" class="w-full pl-8 pr-2.5 py-1 text-xs bg-white border border-[#E1E5EA] rounded-full outline-none focus:border-[#0B57D0]" />
+        </div>
+      </div>
+
+      <!-- Tabs List Container -->
+      <div id="tabs-list" class="flex-1 overflow-y-auto px-2 space-y-1">
+        <!-- Rendered dynamically via JS -->
+      </div>
+
+      <!-- Document Outline for Current Tab -->
+      <div class="border-t border-[#E1E5EA] p-3 max-h-[38%] overflow-y-auto bg-[#F9FBFD]">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-[#444746] mb-2 flex items-center justify-between">
+          <span>Структура вкладки</span>
+          <span class="material-symbols-outlined text-[15px]">toc</span>
+        </div>
+        <div id="document-outline" class="space-y-1 text-xs text-[#444746]">
+          <div class="italic text-[#747775]">Заголовки появятся здесь...</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER: DOCUMENT CANVAS -->
+    <main id="editor-scroll-area">
+      <div id="page-zoom-wrapper">
+        <div
+          id="document-sheet"
+          contenteditable="true"
+          spellcheck="true"
+          aria-label="Содержимое документа"
+        ></div>
+      </div>
+    </main>
+
+    <!-- RIGHT SIDEBAR: COMMENTS PANEL -->
+    <aside id="comments-sidebar" class="hidden w-[300px] bg-[#F9FBFD] border-l border-[#E1E5EA] flex flex-col shrink-0">
+      <div class="p-3 border-b border-[#E1E5EA] flex items-center justify-between">
+        <span class="font-medium text-sm text-[#1F1F1F]">Комментарии</span>
+        <div class="flex items-center gap-1">
+          <button onclick="openAddCommentModal()" class="tb-btn" title="Новый комментарий">
+            <span class="material-symbols-outlined text-[18px]">add_comment</span>
+          </button>
+          <button onclick="toggleCommentsPanel()" class="tb-btn" title="Закрыть">
+            <span class="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+      </div>
+      <div id="comments-list" class="flex-1 overflow-y-auto p-3 space-y-3">
+        <!-- Comments rendered via JS -->
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- TABLE CONTEXT FLOATING BAR -->
+  <div id="table-floating-tools" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 bg-white shadow-lg border border-[#DADCE0] rounded-full px-3 py-1.5 flex items-center gap-1 z-40 text-xs">
+    <span class="font-medium text-[#444746] px-2">Таблица:</span>
+    <button onclick="tableAction('addRowBelow')" class="px-2 py-1 hover:bg-[#F1F3F4] rounded cursor-pointer">+ Строка</button>
+    <button onclick="tableAction('addColRight')" class="px-2 py-1 hover:bg-[#F1F3F4] rounded cursor-pointer">+ Столбец</button>
+    <button onclick="tableAction('delRow')" class="px-2 py-1 hover:bg-red-50 text-red-600 rounded cursor-pointer">− Строка</button>
+    <button onclick="tableAction('delCol')" class="px-2 py-1 hover:bg-red-50 text-red-600 rounded cursor-pointer">− Столбец</button>
+    <button onclick="tableAction('delTable')" class="px-2 py-1 hover:bg-red-50 text-red-600 rounded cursor-pointer">Удалить таблицу</button>
+  </div>
+
+  <!-- VOICE TYPING INDICATOR -->
+  <div id="voice-indicator" class="hidden fixed bottom-6 right-6 bg-white shadow-xl border border-[#DADCE0] rounded-2xl p-4 flex items-center gap-3 z-50">
+    <button onclick="toggleVoiceTyping()" class="w-11 h-11 rounded-full bg-red-600 text-white flex items-center justify-center animate-pulse cursor-pointer">
+      <span class="material-symbols-outlined">mic</span>
+    </button>
+    <div>
+      <div class="text-sm font-medium text-[#1F1F1F]">Голосовой ввод активен</div>
+      <div class="text-xs text-[#444746]">Говорите на русском... Нажмите для остановки</div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast-box" class="fixed bottom-5 left-5 bg-[#323232] text-white text-sm px-4 py-2.5 rounded-lg shadow-lg opacity-0 pointer-events-none transition-opacity duration-200 z-50">
+    Уведомление
+  </div>
+
+  <!-- HIDDEN FILE INPUT FOR IMPORT -->
+  <input id="file-import-input" type="file" accept=".html,.htm,.txt,.json" class="hidden" onchange="handleFileImport(event)" />
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- Modal Backdrop -->
+  <div id="modal-backdrop" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onclick="closeAllModals(event)">
+
+    <!-- 1. Find & Replace Modal -->
+    <div id="modal-find" class="modal-card hidden bg-white rounded-2xl shadow-xl w-full max-w-md p-5" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-medium text-[#1F1F1F]">Найти и заменить</h3>
+        <button onclick="closeAllModals()" class="tb-btn rounded-full"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs text-[#444746] mb-1">Найти</label>
+          <input id="find-input" type="text" class="w-full border border-[#747775] focus:border-[#0B57D0] rounded-lg px-3 py-2 text-sm outline-none" placeholder="Текст для поиска..." />
+        </div>
+        <div>
+          <label class="block text-xs text-[#444746] mb-1">Заменить на</label>
+          <input id="replace-input" type="text" class="w-full border border-[#747775] focus:border-[#0B57D0] rounded-lg px-3 py-2 text-sm outline-none" placeholder="Новый текст..." />
+        </div>
+        <div id="find-status" class="text-xs text-[#444746]"></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button onclick="findNextText()" class="px-4 py-1.5 rounded-full border border-[#747775] text-sm font-medium text-[#0B57D0] hover:bg-[#EDF2FA] cursor-pointer">Найти</button>
+          <button onclick="replaceOneText()" class="px-4 py-1.5 rounded-full border border-[#747775] text-sm font-medium text-[#0B57D0] hover:bg-[#EDF2FA] cursor-pointer">Заменить</button>
+          <button onclick="replaceAllText()" class="px-4 py-1.5 rounded-full bg-[#0B57D0] text-white text-sm font-medium hover:bg-[#0842A0] cursor-pointer">Заменить все</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Word Count Modal -->
+    <div id="modal-wordcount" class="modal-card hidden bg-white rounded-2xl shadow-xl w-full max-w-sm p-5" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-medium text-[#1F1F1F]">Статистика (текущая вкладка)</h3>
+        <button onclick="closeAllModals()" class="tb-btn rounded-full"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div class="divide-y divide-[#E1E5EA] text-sm">
+        <div class="py-2.5 flex justify-between">
+          <span class="text-[#444746]">Страниц (ориентировочно)</span>
+          <span id="stat-pages" class="font-medium">1</span>
+        </div>
+        <div class="py-2.5 flex justify-between">
+          <span class="text-[#444746]">Слов</span>
+          <span id="stat-words" class="font-medium">0</span>
+        </div>
+        <div class="py-2.5 flex justify-between">
+          <span class="text-[#444746]">Знаков</span>
+          <span id="stat-chars" class="font-medium">0</span>
+        </div>
+        <div class="py-2.5 flex justify-between">
+          <span class="text-[#444746]">Знаков (без пробелов)</span>
+          <span id="stat-chars-nospace" class="font-medium">0</span>
+        </div>
+        <div class="py-2.5 flex justify-between">
+          <span class="text-[#444746]">Всего вкладок в документе</span>
+          <span id="stat-total-tabs" class="font-medium text-[#0B57D0]">1</span>
+        </div>
+      </div>
+      <div class="flex justify-end mt-4">
+        <button onclick="closeAllModals()" class="px-5 py-1.5 rounded-full bg-[#0B57D0] text-white text-sm font-medium cursor-pointer">ОК</button>
+      </div>
+    </div>
+
+    <!-- 3. Insert Image Modal -->
+    <div id="modal-image" class="modal-card hidden bg-white rounded-2xl shadow-xl w-full max-w-md p-5" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-medium text-[#1F1F1F]">Вставить изображение</h3>
+        <button onclick="closeAllModals()" class="tb-btn rounded-full"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-xs text-[#444746] mb-1">По URL-адресу</label>
+          <input id="image-url-input" type="url" class="w-full border border-[#747775] focus:border-[#0B57D0] rounded-lg px-3 py-2 text-sm outline-none" placeholder="https://example.com/image.png" />
+        </div>
+        <div class="text-center text-xs text-[#747775]">или загрузите с компьютера</div>
+        <div>
+          <input id="image-file-input" type="file" accept="image/*" class="w-full text-sm text-[#444746]" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button onclick="closeAllModals()" class="px-4 py-1.5 rounded-full text-sm font-medium text-[#444746] hover:bg-[#F1F3F4] cursor-pointer">Отмена</button>
+          <button onclick="confirmInsertImage()" class="px-5 py-1.5 rounded-full bg-[#0B57D0] text-white text-sm font-medium hover:bg-[#0842A0] cursor-pointer">Вставить</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Insert Link Modal -->
+    <div id="modal-link" class="modal-card hidden bg-white rounded-2xl shadow-xl w-full max-w-md p-5" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-medium text-[#1F1F1F]">Вставить ссылку</h3>
+        <button onclick="closeAllModals()" class="tb-btn rounded-full"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs text-[#444746] mb-1">Текст ссылки</label>
+          <input id="link-text-input" type="text" class="w-full border border-[#747775] focus:border-[#0B57D0] rounded-lg px-3 py-2 text-sm outline-none" placeholder="Отображаемый текст" />
+        </div>
+        <div>
+          <label class="block text-xs text-[#444746] mb-1">URL</label>
+          <input id="link-url-input" type="url" class="w-full border border-[#747775] focus:border-[#0B57D0] rounded-lg px-3 py-2 text-sm outline-none" placeholder="https://..." />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button onclick="closeAllModals()" class="px-4 py-1.5 rounded-full text-sm font-medium text-[#444746] hover:bg-[#F1F3F4] cursor-pointer">Отмена</button>
+          <button onclick="confirmInsertLink()" class="px-5 py-1.5 rounded-full bg-[#0B57D0] text-white text-sm font-medium hover:bg-[#0842A0] cursor-pointer">Применить</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. Table Grid Picker Modal -->
+    <div id="modal-table" class="modal-card hidden bg-white rounded-2xl shadow-xl w-fit p-5" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between mb-3 gap-6">
+        <h3 class="text-sm font-medium text-[#1F1F1F]">Вставка таблицы: <span id="table-grid-label" class="text-[#0B57D0] font-semibold">3 × 3</span></h3>
+        <button onclick="closeAllModals()" class="tb-btn rounded-full"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div id="table-grid-container" class="grid grid-cols-10 gap-1 p-1 bg-[#F9FBFD] border border-[#E1E5EA] rounded"></div>
+    </div>
+
+    <!-- 6. Emoji / Special Characters Modal -->
+    <div id="modal-emoji" class="modal-card hidden bg-white rounded-2xl shadow-xl w-full max-w-md p-5" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-medium text-[#1F1F1F]">Спецсимволы и эмодзи</h3>
+        <button onclick="closeAllModals()" class="tb-btn rounded-full"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div id="emoji-grid" class="grid grid-cols-8 gap-1.5 max-h-64 overflow-y-auto p-1 text-xl text-center"></div>
+    </div>
+
+    <!-- 7. Add Comment Modal -->
+    <div id="modal-comment" class="modal-card hidden bg-white rounded-2xl shadow-xl w-full max-w-md p-5" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-medium text-[#1F1F1F]">Добавить комментарий</h3>
+        <button onclick="closeAllModals()" class="tb-btn rounded-full"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <div id="comment-quote-preview" class="text-xs bg-[#FEF7E0] border-l-2 border-[#F9AB00] p-2 mb-3 text-[#444746] italic rounded-r"></div>
+      <textarea id="comment-text-input" rows="3" class="w-full border border-[#747775] focus:border-[#0B57D0] rounded-lg p-2.5 text-sm outline-none" placeholder="Введите ваш комментарий..."></textarea>
+      <div class="flex justify-end gap-2 mt-3">
+        <button onclick="closeAllModals()" class="px-4 py-1.5 rounded-full text-sm font-medium text-[#444746] hover:bg-[#F1F3F4] cursor-pointer">Отмена</button>
+        <button onclick="confirmAddComment()" class="px-5 py-1.5 rounded-full bg-[#0B57D0] text-white text-sm font-medium hover:bg-[#0842A0] cursor-pointer">Комментировать</button>
+      </div>
+    </div>
+
+    <!-- 8. Rename Tab Modal -->
+    <div id="modal-rename-tab" class="modal-card hidden bg-white rounded-2xl shadow-xl w-full max-w-sm p-5" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-medium text-[#1F1F1F]">Переименовать вкладку</h3>
+        <button onclick="closeAllModals()" class="tb-btn rounded-full"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <input id="rename-tab-input" type="text" class="w-full border border-[#747775] focus:border-[#0B57D0] rounded-lg px-3 py-2 text-sm outline-none" />
+      <div class="flex justify-end gap-2 mt-4">
+        <button onclick="closeAllModals()" class="px-4 py-1.5 rounded-full text-sm font-medium text-[#444746] hover:bg-[#F1F3F4] cursor-pointer">Отмена</button>
+        <button onclick="confirmRenameTab()" class="px-5 py-1.5 rounded-full bg-[#0B57D0] text-white text-sm font-medium hover:bg-[#0842A0] cursor-pointer">Сохранить</button>
+      </div>
+    </div>
+
+    <!-- 9. Share / Backup / GitHub Pages Sync Modal -->
+    <div id="modal-backup" class="modal-card hidden bg-white rounded-2xl shadow-xl w-full max-w-lg p-5" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-medium text-[#1F1F1F]">Доступ и резервное копирование (GitHub Pages)</h3>
+        <button onclick="closeAllModals()" class="tb-btn rounded-full"><span class="material-symbols-outlined">close</span></button>
+      </div>
+      <p class="text-xs text-[#444746] mb-4">
+        Этот редактор работает полностью автономно на вашем устройстве без серверных ограничений на количество вкладок. Вы можете экспортировать весь проект с вкладками в JSON-файл или загрузить резервную копию.
+      </p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+        <button onclick="exportAllJSON()" class="flex items-center justify-center gap-2 p-3 rounded-xl border border-[#DADCE0] hover:bg-[#EDF2FA] text-sm font-medium text-[#0B57D0] cursor-pointer">
+          <span class="material-symbols-outlined">download</span>
+          Скачать JSON-бэкап
+        </button>
+        <button onclick="triggerFileImport()" class="flex items-center justify-center gap-2 p-3 rounded-xl border border-[#DADCE0] hover:bg-[#EDF2FA] text-sm font-medium text-[#1F1F1F] cursor-pointer">
+          <span class="material-symbols-outlined">upload</span>
+          Загрузить JSON-бэкап
+        </button>
+      </div>
+      <div class="bg-[#F9FBFD] border border-[#E1E5EA] rounded-xl p-3 text-xs text-[#444746]">
+        <div class="font-medium text-[#1F1F1F] mb-1">Текущая статистика хранилища:</div>
+        <div>Активных вкладок: <strong id="backup-tab-count">1</strong> (лимит снят)</div>
+        <div>Автосохранение: <strong>LocalStorage включено</strong></div>
+      </div>
+      <div class="flex justify-end mt-4">
+        <button onclick="closeAllModals()" class="px-5 py-1.5 rounded-full bg-[#0B57D0] text-white text-sm font-medium cursor-pointer">Готово</button>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // STATE MANAGEMENT & PERSISTENCE (UNLIMITED TABS ARCHITECTURE)
+    // =========================================================================
+    const STORAGE_KEY = 'gdocs_clone_unlimited_v1';
+
+    let appState = {
+      docTitle: 'Документ без названия',
+      starred: false,
+      activeTabId: 'tab-1',
+      pageless: false,
+      showRuler: true,
+      showSidebar: true,
+      zoom: 1,
+      tabs: [
+        {
+          id: 'tab-1',
+          title: 'Вкладка 1',
+          icon: 'description',
+          content: `<h1>Добро пожаловать в ваш редактор без ограничений вкладок</h1>
+<p>Этот веб-редактор полностью повторяет интерфейс и основной функционал <b>Google Документов</b>, но снимает лимит на количество вкладок.</p>
+<h2>Что уже работает:</h2>
+<ul>
+  <li><b>Неограниченные вкладки</b> слева: создавайте, дублируйте, переименовывайте и ищите по вкладкам.</li>
+  <li><b>Полное форматирование</b>: стили заголовков, шрифты, размеры, цвета, списки, чек-листы, выравнивание и межстрочный интервал.</li>
+  <li><b>Вставка объектов</b>: таблицы (с управлением строками и столбцами), изображения, ссылки, спецсимволы и разрывы страниц.</li>
+  <li><b>Инструменты</b>: поиск и замена, статистика слов, комментарии к выделенному тексту и голосовой ввод.</li>
+  <li><b>Автосохранение</b> в браузере и экспорт в <code>.html</code>, <code>.doc</code>, <code>.txt</code> и <code>.json</code> для GitHub Pages.</li>
+</ul>
+<p>Нажмите <b>«+ Добавить вкладку»</b> на левой панели, чтобы создать столько разделов, сколько вам нужно.</p>`,
+          comments: []
+        }
+      ]
+    };
+
+    let savedSelectionRange = null;
+    let tabIdToRename = null;
+    let activeTableCell = null;
+    let recognition = null;
+    let isRecordingVoice = false;
+
+    const editorEl = document.getElementById('document-sheet');
+    const titleInputEl = document.getElementById('doc-title-input');
+
+    // =========================================================================
+    // INITIALIZATION
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      loadFromStorage();
+      drawRuler();
+      initTableGridPicker();
+      initEmojiPicker();
+      renderAll();
+      setupKeyboardShortcuts();
     });
-  script
-body
-html
+
+    function loadFromStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.tabs) && parsed.tabs.length > 0) {
+            appState = { ...appState, ...parsed };
+          }
+        }
+      } catch (e) {
+        console.warn('Ошибка чтения localStorage:', e);
+      }
+    }
+
+    let saveTimeout = null;
+    function scheduleSave() {
+      const statusEl = document.getElementById('save-status');
+      statusEl.innerHTML = `<span class="material-symbols-outlined text-[16px] animate-spin">sync</span><span class="hidden sm:inline">Сохранение...</span>`;
+
+      clearTimeout(saveTimeout);
+      saveTimeout = setTimeout(() => {
+        syncCurrentTabContent();
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+          statusEl.innerHTML = `<span class="material-symbols-outlined text-[16px]">cloud_done</span><span class="hidden sm:inline">Сохранено на устройстве</span>`;
+        } catch (e) {
+          statusEl.innerHTML = `<span class="material-symbols-outlined text-[16px] text-amber-600">warning</span><span class="hidden sm:inline">Память заполнена</span>`;
+        }
+      }, 350);
+    }
+
+    function syncCurrentTabContent() {
+      const currentTab = getActiveTab();
+      if (currentTab) {
+        currentTab.content = editorEl.innerHTML;
+      }
+    }
+
+    function getActiveTab() {
+      return appState.tabs.find(t => t.id === appState.activeTabId) || appState.tabs[0];
+    }
+
+    // =========================================================================
+    // RENDERING UI & TABS
+    // =========================================================================
+    function renderAll() {
+      titleInputEl.value = appState.docTitle;
+      document.title = `${appState.docTitle} — Google Документы`;
+
+      const starIcon = document.querySelector('#star-btn span');
+      if (appState.starred) {
+        starIcon.classList.add('filled', 'text-amber-500');
+      } else {
+        starIcon.classList.remove('filled', 'text-amber-500');
+      }
+
+      const activeTab = getActiveTab();
+      if (activeTab) {
+        editorEl.innerHTML = activeTab.content;
+      }
+
+      applyViewSettings();
+      renderTabsList();
+      updateOutline();
+      renderComments();
+    }
+
+    function applyViewSettings() {
+      // Pageless
+      if (appState.pageless) {
+        editorEl.classList.add('pageless');
+        document.getElementById('check-pagemode').style.visibility = 'hidden';
+      } else {
+        editorEl.classList.remove('pageless');
+        document.getElementById('check-pagemode').style.visibility = 'visible';
+      }
+
+      // Ruler
+      const rulerEl = document.getElementById('ruler-container');
+      rulerEl.style.display = appState.showRuler && !appState.pageless ? 'flex' : 'none';
+      document.getElementById('check-ruler').style.visibility = appState.showRuler ? 'visible' : 'hidden';
+
+      // Sidebar
+      const sidebarEl = document.getElementById('left-sidebar');
+      const expandBtn = document.getElementById('expand-sidebar-btn');
+      if (appState.showSidebar) {
+        sidebarEl.style.width = '270px';
+        sidebarEl.classList.remove('hidden');
+        expandBtn.classList.add('hidden');
+        document.getElementById('check-sidebar').style.visibility = 'visible';
+      } else {
+        sidebarEl.classList.add('hidden');
+        expandBtn.classList.remove('hidden');
+        document.getElementById('check-sidebar').style.visibility = 'hidden';
+      }
+
+      // Zoom
+      setZoom(appState.zoom, false);
+      document.getElementById('zoom-select').value = String(appState.zoom);
+    }
+
+    function renderTabsList() {
+      const container = document.getElementById('tabs-list');
+      const searchQuery = (document.getElementById('tab-search-input').value || '').toLowerCase().trim();
+      document.getElementById('tabs-counter-badge').textContent = `${appState.tabs.length} / ∞`;
+
+      container.innerHTML = '';
+      const filteredTabs = appState.tabs.filter(t => t.title.toLowerCase().includes(searchQuery));
+
+      if (filteredTabs.length === 0) {
+        container.innerHTML = `<div class="text-xs text-[#747775] text-center py-4">Вкладки не найдены</div>`;
+        return;
+      }
+
+      filteredTabs.forEach((tab) => {
+        const isActive = tab.id === appState.activeTabId;
+        const item = document.createElement('div');
+        item.className = `tab-pill ${isActive ? 'active' : ''}`;
+        item.onclick = () => switchTab(tab.id);
+
+        item.innerHTML = `
+          <span class="material-symbols-outlined text-[18px] ${isActive ? 'text-[#0B57D0]' : 'text-[#444746]'} shrink-0">description</span>
+          <span class="truncate flex-1" title="${escapeHtml(tab.title)}">${escapeHtml(tab.title)}</span>
+          <div class="tab-actions flex items-center gap-0.5 shrink-0" onclick="event.stopPropagation()">
+            <button onclick="openRenameTabModal('${tab.id}')" class="p-1 rounded hover:bg-black/10 text-[#444746]" title="Переименовать">
+              <span class="material-symbols-outlined text-[15px]">edit</span>
+            </button>
+            <button onclick="duplicateTabById('${tab.id}')" class="p-1 rounded hover:bg-black/10 text-[#444746]" title="Дублировать">
+              <span class="material-symbols-outlined text-[15px]">content_copy</span>
+            </button>
+            ${appState.tabs.length > 1 ? `
+              <button onclick="deleteTabById('${tab.id}')" class="p-1 rounded hover:bg-red-100 text-red-600" title="Удалить вкладку">
+                <span class="material-symbols-outlined text-[15px]">delete</span>
+              </button>
+            ` : ''}
+          </div>
+        `;
+        container.appendChild(item);
+      });
+    }
+
+    function switchTab(tabId) {
+      if (tabId === appState.activeTabId) return;
+      syncCurrentTabContent();
+      appState.activeTabId = tabId;
+      const nextTab = getActiveTab();
+      editorEl.innerHTML = nextTab ? nextTab.content : '';
+      renderTabsList();
+      updateOutline();
+      renderComments();
+      scheduleSave();
+    }
+
+    function addNewTab() {
+      syncCurrentTabContent();
+      const newIndex = appState.tabs.length + 1;
+      const newId = 'tab-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
+      const newTab = {
+        id: newId,
+        title: `Вкладка ${newIndex}`,
+        icon: 'description',
+        content: `<p><br></p>`,
+        comments: []
+      };
+      appState.tabs.push(newTab);
+      appState.activeTabId = newId;
+      editorEl.innerHTML = newTab.content;
+      renderTabsList();
+      updateOutline();
+      renderComments();
+      scheduleSave();
+      editorEl.focus();
+      showToast(`Создана «${newTab.title}» (всего вкладок: ${appState.tabs.length})`);
+    }
+
+    function duplicateTabById(tabId) {
+      syncCurrentTabContent();
+      const source = appState.tabs.find(t => t.id === tabId);
+      if (!source) return;
+      const newId = 'tab-' + Date.now();
+      const copy = {
+        id: newId,
+        title: `${source.title} (копия)`,
+        icon: source.icon,
+        content: source.content,
+        comments: JSON.parse(JSON.stringify(source.comments || []))
+      };
+      const idx = appState.tabs.findIndex(t => t.id === tabId);
+      appState.tabs.splice(idx + 1, 0, copy);
+      appState.activeTabId = newId;
+      editorEl.innerHTML = copy.content;
+      renderTabsList();
+      updateOutline();
+      renderComments();
+      scheduleSave();
+      showToast(`Вкладка продублирована`);
+    }
+
+    function duplicateCurrentTab() {
+      duplicateTabById(appState.activeTabId);
+    }
+
+    function deleteTabById(tabId) {
+      if (appState.tabs.length <= 1) {
+        showToast('Нельзя удалить последнюю вкладку');
+        return;
+      }
+      const idx = appState.tabs.findIndex(t => t.id === tabId);
+      if (idx === -1) return;
+      appState.tabs.splice(idx, 1);
+      if (appState.activeTabId === tabId) {
+        const fallback = appState.tabs[Math.max(0, idx - 1)];
+        appState.activeTabId = fallback.id;
+        editorEl.innerHTML = fallback.content;
+      }
+      renderTabsList();
+      updateOutline();
+      renderComments();
+      scheduleSave();
+      showToast('Вкладка удалена');
+    }
+
+    function openRenameTabModal(tabId) {
+      tabIdToRename = tabId;
+      const tab = appState.tabs.find(t => t.id === tabId);
+      if (!tab) return;
+      const input = document.getElementById('rename-tab-input');
+      input.value = tab.title;
+      openModal('modal-rename-tab');
+      setTimeout(() => { input.focus(); input.select(); }, 50);
+    }
+
+    function renameCurrentTab() {
+      openRenameTabModal(appState.activeTabId);
+    }
+
+    function confirmRenameTab() {
+      const val = document.getElementById('rename-tab-input').value.trim();
+      if (val && tabIdToRename) {
+        const tab = appState.tabs.find(t => t.id === tabIdToRename);
+        if (tab) {
+          tab.title = val;
+          renderTabsList();
+          scheduleSave();
+        }
+      }
+      closeAllModals();
+    }
+
+    // =========================================================================
+    // DOCUMENT OUTLINE (H1, H2, H3)
+    // =========================================================================
+    function updateOutline() {
+      const outlineEl = document.getElementById('document-outline');
+      const headings = editorEl.querySelectorAll('h1, h2, h3, .doc-title-style');
+      if (headings.length === 0) {
+        outlineEl.innerHTML = `<div class="italic text-[#747775]">Заголовки появятся здесь...</div>`;
+        return;
+      }
+      outlineEl.innerHTML = '';
+      headings.forEach((h, i) => {
+        const text = h.textContent.trim();
+        if (!text) return;
+        const div = document.createElement('div');
+        const indent = h.tagName === 'H2' ? 'pl-3' : h.tagName === 'H3' ? 'pl-6' : 'font-medium text-[#1F1F1F]';
+        div.className = `truncate py-1 px-2 rounded hover:bg-black/5 cursor-pointer ${indent}`;
+        div.textContent = text;
+        div.onclick = () => {
+          h.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+        outlineEl.appendChild(div);
+      });
+    }
+
+    // =========================================================================
+    // RULER RENDERING
+    // =========================================================================
+    function drawRuler() {
+      const canvas = document.getElementById('ruler-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, 816, 24);
+      ctx.fillStyle = '#5F6368';
+      ctx.strokeStyle = '#9AA0A6';
+      ctx.font = '9px Inter, sans-serif';
+      ctx.textAlign = 'center';
+
+      // 96px = 1 inch in CSS
+      const step = 12; // 1/8 inch
+      for (let x = 0; x <= 816; x += step) {
+        const idx = Math.round(x / step);
+        ctx.beginPath();
+        if (idx % 8 === 0) {
+          // Full inch
+          const inchNum = Math.abs((idx / 8) - 1);
+          if (inchNum > 0 && x > 96 && x < 720) {
+            ctx.fillText(String(inchNum), x, 13);
+          }
+          ctx.moveTo(x, 16);
+          ctx.lineTo(x, 24);
+        } else if (idx % 4 === 0) {
+          ctx.moveTo(x, 12);
+          ctx.lineTo(x, 21);
+        } else {
+          ctx.moveTo(x, 15);
+          ctx.lineTo(x, 20);
+        }
+        ctx.stroke();
+      }
+    }
+
+    // =========================================================================
+    // EDITOR FORMATTING COMMANDS & TOOLBAR SYNC
+    // =========================================================================
+    function execCmd(command, value = null) {
+      editorEl.focus();
+      document.execCommand(command, false, value);
+      updateToolbarState();
+      updateOutline();
+      scheduleSave();
+    }
+
+    function applyTextStyle(styleTag) {
+      editorEl.focus();
+      if (styleTag === 'TITLE') {
+        document.execCommand('formatBlock', false, 'P');
+        const sel = window.getSelection();
+        if (sel.rangeCount) {
+          let node = sel.getRangeAt(0).startContainer;
+          while (node && node !== editorEl && node.nodeName !== 'P') node = node.parentNode;
+          if (node && node.nodeName === 'P') node.className = 'doc-title-style';
+        }
+      } else if (styleTag === 'SUBTITLE') {
+        document.execCommand('formatBlock', false, 'P');
+        const sel = window.getSelection();
+        if (sel.rangeCount) {
+          let node = sel.getRangeAt(0).startContainer;
+          while (node && node !== editorEl && node.nodeName !== 'P') node = node.parentNode;
+          if (node && node.nodeName === 'P') node.className = 'doc-subtitle-style';
+        }
+      } else {
+        document.execCommand('formatBlock', false, styleTag);
+      }
+      updateOutline();
+      scheduleSave();
+    }
+
+    function applyFontFamily(fontName) {
+      execCmd('fontName', fontName);
+    }
+
+    function setFontSizePt(pt) {
+      pt = Math.max(6, Math.min(96, parseInt(pt, 10) || 11));
+      document.getElementById('font-size-input').value = pt;
+      editorEl.focus();
+
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+        const range = sel.getRangeAt(0);
+        const span = document.createElement('span');
+        span.style.fontSize = pt + 'pt';
+        try {
+          range.surroundContents(span);
+        } catch (e) {
+          document.execCommand('fontSize', false, '4');
+          editorEl.querySelectorAll('font[size="4"]').forEach(f => {
+            const s = document.createElement('span');
+            s.style.fontSize = pt + 'pt';
+            s.innerHTML = f.innerHTML;
+            f.replaceWith(s);
+          });
+        }
+      }
+      scheduleSave();
+    }
+
+    function changeFontSize(delta) {
+      const input = document.getElementById('font-size-input');
+      const current = parseInt(input.value, 10) || 11;
+      setFontSizePt(current + delta);
+    }
+
+    function setTextColor(hex) {
+      document.getElementById('text-color-bar').style.backgroundColor = hex;
+      execCmd('foreColor', hex);
+    }
+
+    function setHighlightColor(hex) {
+      document.getElementById('hilite-color-bar').style.backgroundColor = hex;
+      execCmd('hiliteColor', hex);
+    }
+
+    function setLineSpacing(val) {
+      editorEl.style.lineHeight = val;
+      scheduleSave();
+    }
+
+    function clearFormatting() {
+      execCmd('removeFormat');
+      execCmd('formatBlock', 'P');
+    }
+
+    function insertChecklist() {
+      editorEl.focus();
+      const html = `<ul class="checklist"><li>Пункт списка</li></ul><p><br></p>`;
+      document.execCommand('insertHTML', false, html);
+      scheduleSave();
+    }
+
+    function insertHorizontalLine() {
+      execCmd('insertHorizontalRule');
+    }
+
+    function insertPageBreak() {
+      editorEl.focus();
+      document.execCommand('insertHTML', false, `<hr class="page-break" contenteditable="false" /><p><br></p>`);
+      scheduleSave();
+    }
+
+    function clipboardAction(type) {
+      editorEl.focus();
+      try {
+        document.execCommand(type);
+        showToast(type === 'cut' ? 'Вырезано' : 'Скопировано в буфер обмена');
+      } catch (e) {
+        showToast('Используйте горячие клавиши Ctrl+C / Ctrl+X');
+      }
+    }
+
+    function setZoom(val, save = true) {
+      const num = parseFloat(val) || 1;
+      appState.zoom = num;
+      const wrapper = document.getElementById('page-zoom-wrapper');
+      const rulerTrack = document.getElementById('ruler-track');
+      wrapper.style.transform = `scale(${num})`;
+      if (rulerTrack) rulerTrack.style.transform = `scaleX(${num})`;
+      if (save) scheduleSave();
+    }
+
+    function togglePageMode() {
+      appState.pageless = !appState.pageless;
+      applyViewSettings();
+      scheduleSave();
+    }
+
+    function toggleRuler() {
+      appState.showRuler = !appState.showRuler;
+      applyViewSettings();
+      scheduleSave();
+    }
+
+    function toggleSidebar() {
+      appState.showSidebar = !appState.showSidebar;
+      applyViewSettings();
+      scheduleSave();
+    }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    // Update active state of toolbar buttons based on cursor
+    function updateToolbarState() {
+      const map = {
+        'btn-bold': 'bold',
+        'btn-italic': 'italic',
+        'btn-underline': 'underline',
+        'btn-strike': 'strikeThrough',
+        'btn-align-left': 'justifyLeft',
+        'btn-align-center': 'justifyCenter',
+        'btn-align-right': 'justifyRight',
+        'btn-align-justify': 'justifyFull'
+      };
+      for (const [btnId, cmd] of Object.entries(map)) {
+        const el = document.getElementById(btnId);
+        if (el) {
+          if (document.queryCommandState(cmd)) {
+            el.classList.add('active');
+          } else {
+            el.classList.remove('active');
+          }
+        }
+      }
+    }
+
+    // Editor events
+    editorEl.addEventListener('input', () => {
+      updateOutline();
+      scheduleSave();
+    });
+
+    editorEl.addEventListener('keyup', updateToolbarState);
+    editorEl.addEventListener('mouseup', (e) => {
+      updateToolbarState();
+      // Checklist click handler
+      if (e.target.tagName === 'LI' && e.target.parentElement?.classList.contains('checklist')) {
+        const rect = e.target.getBoundingClientRect();
+        if (e.clientX - rect.left < 26) {
+          e.target.classList.toggle('checked');
+          scheduleSave();
+        }
+      }
+      // Table cell context bar
+      const td = e.target.closest('td, th');
+      const tableBar = document.getElementById('table-floating-tools');
+      if (td && editorEl.contains(td)) {
+        activeTableCell = td;
+        tableBar.classList.remove('hidden');
+      } else {
+        activeTableCell = null;
+        tableBar.classList.add('hidden');
+      }
+    });
+
+    titleInputEl.addEventListener('input', () => {
+      appState.docTitle = titleInputEl.value || 'Документ без названия';
+      document.title = `${appState.docTitle} — Google Документы`;
+      scheduleSave();
+    });
+
+    document.getElementById('star-btn').addEventListener('click', () => {
+      appState.starred = !appState.starred;
+      renderAll();
+      scheduleSave();
+      showToast(appState.starred ? 'Документ добавлен в помеченные' : 'Отметка снята');
+    });
+
+    // =========================================================================
+    // TOP MENUBAR DROPDOWNS
+    // =========================================================================
+    let openMenuId = null;
+    document.querySelectorAll('.menu-item-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const targetId = btn.getAttribute('data-menu');
+        if (openMenuId === targetId) {
+          closeAllMenus();
+        } else {
+          closeAllMenus();
+          document.getElementById(targetId).classList.add('open');
+          btn.classList.add('active');
+          openMenuId = targetId;
+        }
+      });
+      btn.addEventListener('mouseenter', () => {
+        if (openMenuId && openMenuId !== btn.getAttribute('data-menu')) {
+          const targetId = btn.getAttribute('data-menu');
+          closeAllMenus();
+          document.getElementById(targetId).classList.add('open');
+          btn.classList.add('active');
+          openMenuId = targetId;
+        }
+      });
+    });
+
+    function closeAllMenus() {
+      document.querySelectorAll('.dropdown-panel').forEach(p => p.classList.remove('open'));
+      document.querySelectorAll('.menu-item-btn').forEach(b => b.classList.remove('active'));
+      openMenuId = null;
+    }
+
+    document.addEventListener('click', () => closeAllMenus());
+
+    // =========================================================================
+    // INSERT OBJECTS: TABLE, IMAGE, LINK, EMOJI
+    // =========================================================================
+    function saveSelection() {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0) {
+        savedSelectionRange = sel.getRangeAt(0).cloneRange();
+      }
+    }
+
+    function restoreSelection() {
+      editorEl.focus();
+      if (savedSelectionRange) {
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(savedSelectionRange);
+      }
+    }
+
+    // Table Grid Picker
+    function initTableGridPicker() {
+      const grid = document.getElementById('table-grid-container');
+      const label = document.getElementById('table-grid-label');
+      for (let r = 1; r <= 8; r++) {
+        for (let c = 1; c <= 10; c++) {
+          const cell = document.createElement('div');
+          cell.className = 'grid-cell';
+          cell.dataset.r = r;
+          cell.dataset.c = c;
+          cell.addEventListener('mouseenter', () => {
+            label.textContent = `${r} × ${c}`;
+            grid.querySelectorAll('.grid-cell').forEach(el => {
+              const er = parseInt(el.dataset.r, 10);
+              const ec = parseInt(el.dataset.c, 10);
+              el.classList.toggle('highlighted', er <= r && ec <= c);
+            });
+          });
+          cell.addEventListener('click', () => {
+            insertTable(r, c);
+            closeAllModals();
+          });
+          grid.appendChild(cell);
+        }
+      }
+    }
+
+    function openTablePickerModal() {
+      saveSelection();
+      openModal('modal-table');
+    }
+
+    function insertTable(rows, cols) {
+      restoreSelection();
+      let html = '<table><tbody>';
+      for (let r = 0; r < rows; r++) {
+        html += '<tr>';
+        for (let c = 0; c < cols; c++) {
+          html += '<td><br></td>';
+        }
+        html += '</tr>';
+      }
+      html += '</tbody></table><p><br></p>';
+      document.execCommand('insertHTML', false, html);
+      scheduleSave();
+    }
+
+    function tableAction(action) {
+      if (!activeTableCell) return;
+      const tr = activeTableCell.parentElement;
+      const table = tr.closest('table');
+      const colIdx = Array.from(tr.children).indexOf(activeTableCell);
+
+      if (action === 'addRowBelow') {
+        const newRow = tr.cloneNode(true);
+        newRow.querySelectorAll('td, th').forEach(td => td.innerHTML = '<br>');
+        tr.after(newRow);
+      } else if (action === 'addColRight') {
+        table.querySelectorAll('tr').forEach(row => {
+          const newCell = document.createElement('td');
+          newCell.innerHTML = '<br>';
+          if (row.children[colIdx]) row.children[colIdx].after(newCell);
+          else row.appendChild(newCell);
+        });
+      } else if (action === 'delRow') {
+        if (table.rows.length > 1) tr.remove();
+        else table.remove();
+      } else if (action === 'delCol') {
+        if (tr.children.length > 1) {
+          table.querySelectorAll('tr').forEach(row => {
+            if (row.children[colIdx]) row.children[colIdx].remove();
+          });
+        } else {
+          table.remove();
+        }
+      } else if (action === 'delTable') {
+        table.remove();
+      }
+      document.getElementById('table-floating-tools').classList.add('hidden');
+      scheduleSave();
+    }
+
+    // Image Insertion
+    function openImageModal() {
+      saveSelection();
+      document.getElementById('image-url-input').value = '';
+      document.getElementById('image-file-input').value = '';
+      openModal('modal-image');
+    }
+
+    function confirmInsertImage() {
+      const url = document.getElementById('image-url-input').value.trim();
+      const fileInput = document.getElementById('image-file-input');
+
+      if (fileInput.files && fileInput.files[0]) {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          restoreSelection();
+          document.execCommand('insertHTML', false, `<img src="${e.target.result}" alt="Изображение" style="max-width: 100%;" /><p><br></p>`);
+          scheduleSave();
+          closeAllModals();
+        };
+        reader.readAsDataURL(fileInput.files[0]);
+      } else if (url) {
+        restoreSelection();
+        document.execCommand('insertHTML', false, `<img src="${escapeHtml(url)}" alt="Изображение" onerror="this.src='https://placehold.co/600x300/EDF2FA/0B57D0?text=Image+Not+Found'" style="max-width: 100%;" /><p><br></p>`);
+        scheduleSave();
+        closeAllModals();
+      } else {
+        closeAllModals();
+      }
+    }
+
+    // Link Insertion
+    function openLinkModal() {
+      saveSelection();
+      const selText = window.getSelection()?.toString() || '';
+      document.getElementById('link-text-input').value = selText;
+      document.getElementById('link-url-input').value = 'https://';
+      openModal('modal-link');
+    }
+
+    function confirmInsertLink() {
+      const text = document.getElementById('link-text-input').value.trim() || 'Ссылка';
+      const url = document.getElementById('link-url-input').value.trim();
+      if (url) {
+        restoreSelection();
+        document.execCommand('insertHTML', false, `<a href="${escapeHtml(url)}" target="_blank" rel="noopener" style="color:#1155CC;text-decoration:underline;">${escapeHtml(text)}</a>`);
+        scheduleSave();
+      }
+      closeAllModals();
+    }
+
+    // Emoji & Symbols
+    function initEmojiPicker() {
+      const symbols = [
+        '😀','😂','😊','😍','🤔','👍','👏','🔥','✨','🚀','💡','📌','✅','❌','⚠️','⭐',
+        '❤️','💼','📁','📄','📊','📈','📅','⏰','🔗','🔍','🛠️','⚙️','🎯','🏆','🎉','💬',
+        '©','®','™','§','¶','•','–','—','«','»','„','“','€','₽','$','£','¥','°','±','≠','≈','≤','≥','∞','→','←','↑','↓','✓','✔','✕','★'
+      ];
+      const grid = document.getElementById('emoji-grid');
+      symbols.forEach(sym => {
+        const btn = document.createElement('button');
+        btn.className = 'p-1.5 rounded hover:bg-[#EDF2FA] cursor-pointer';
+        btn.textContent = sym;
+        btn.onclick = () => {
+          restoreSelection();
+          document.execCommand('insertText', false, sym);
+          scheduleSave();
+          closeAllModals();
+        };
+        grid.appendChild(btn);
+      });
+    }
+
+    function openEmojiModal() {
+      saveSelection();
+      openModal('modal-emoji');
+    }
+
+    // =========================================================================
+    // COMMENTS SYSTEM
+    // =========================================================================
+    function toggleCommentsPanel() {
+      const panel = document.getElementById('comments-sidebar');
+      panel.classList.toggle('hidden');
+      renderComments();
+    }
+
+    function openAddCommentModal() {
+      saveSelection();
+      const selectedText = window.getSelection()?.toString().trim() || '';
+      const previewEl = document.getElementById('comment-quote-preview');
+      if (selectedText) {
+        previewEl.textContent = `«${selectedText.slice(0, 120)}${selectedText.length > 120 ? '...' : ''}»`;
+        previewEl.classList.remove('hidden');
+      } else {
+        previewEl.classList.add('hidden');
+      }
+      document.getElementById('comment-text-input').value = '';
+      openModal('modal-comment');
+    }
+
+    function confirmAddComment() {
+      const text = document.getElementById('comment-text-input').value.trim();
+      if (!text) return;
+      const tab = getActiveTab();
+      const commentId = 'c-' + Date.now();
+      let quote = '';
+
+      restoreSelection();
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+        quote = sel.toString().trim();
+        const span = document.createElement('span');
+        span.className = 'comment-highlight';
+        span.dataset.commentId = commentId;
+        try {
+          sel.getRangeAt(0).surroundContents(span);
+        } catch (e) {}
+      }
+
+      tab.comments = tab.comments || [];
+      tab.comments.unshift({
+        id: commentId,
+        author: 'Вы',
+        date: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
+        quote,
+        text
+      });
+
+      document.getElementById('comments-sidebar').classList.remove('hidden');
+      renderComments();
+      scheduleSave();
+      closeAllModals();
+    }
+
+    function renderComments() {
+      const listEl = document.getElementById('comments-list');
+      const tab = getActiveTab();
+      const comments = tab?.comments || [];
+      if (comments.length === 0) {
+        listEl.innerHTML = `<div class="text-xs text-[#747775] text-center py-8">Нет комментариев на этой вкладке.<br>Выделите текст и нажмите «Добавить комментарий».</div>`;
+        return;
+      }
+      listEl.innerHTML = '';
+      comments.forEach(c => {
+        const card = document.createElement('div');
+        card.className = 'bg-white border border-[#DADCE0] rounded-xl p-3 shadow-2xs text-xs space-y-1.5';
+        card.innerHTML = `
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5 font-medium text-[#1F1F1F]">
+              <span class="w-5 h-5 rounded-full bg-[#0B57D0] text-white inline-flex items-center justify-center text-[10px]">В</span>
+              <span>${escapeHtml(c.author)}</span>
+              <span class="text-[#747775] font-normal">${c.date}</span>
+            </div>
+            <button onclick="resolveComment('${c.id}')" class="text-[#0B57D0] hover:bg-[#EDF2FA] p-1 rounded-full cursor-pointer" title="Решить и скрыть">
+              <span class="material-symbols-outlined text-[16px]">check</span>
+            </button>
+          </div>
+          ${c.quote ? `<div class="bg-[#FEF7E0] border-l-2 border-[#F9AB00] px-2 py-1 text-[#444746] italic truncate">«${escapeHtml(c.quote)}»</div>` : ''}
+          <div class="text-[#1F1F1F] text-[13px] leading-snug">${escapeHtml(c.text)}</div>
+        `;
+        listEl.appendChild(card);
+      });
+    }
+
+    function resolveComment(commentId) {
+      const tab = getActiveTab();
+      tab.comments = (tab.comments || []).filter(c => c.id !== commentId);
+      const span = editorEl.querySelector(`.comment-highlight[data-comment-id="${commentId}"]`);
+      if (span) {
+        span.replaceWith(document.createTextNode(span.textContent));
+      }
+      renderComments();
+      scheduleSave();
+      showToast('Комментарий закрыт');
+    }
+
+    // =========================================================================
+    // TOOLS: FIND & REPLACE, WORD COUNT, VOICE TYPING
+    // =========================================================================
+    function openFindReplaceModal() {
+      document.getElementById('find-status').textContent = '';
+      openModal('modal-find');
+      setTimeout(() => document.getElementById('find-input').focus(), 50);
+    }
+
+    function findNextText() {
+      const query = document.getElementById('find-input').value;
+      if (!query) return;
+      const found = window.find(query, false, false, true, false, false, false);
+      document.getElementById('find-status').textContent = found ? 'Совпадение найдено' : 'Больше совпадений не найдено';
+    }
+
+    function replaceOneText() {
+      const query = document.getElementById('find-input').value;
+      const replacement = document.getElementById('replace-input').value;
+      if (!query) return;
+      const sel = window.getSelection();
+      if (sel && sel.toString().toLowerCase() === query.toLowerCase()) {
+        document.execCommand('insertText', false, replacement);
+        scheduleSave();
+      }
+      findNextText();
+    }
+
+    function replaceAllText() {
+      const query = document.getElementById('find-input').value;
+      const replacement = document.getElementById('replace-input').value;
+      if (!query) return;
+      const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'gi');
+      let count = 0;
+
+      const walker = document.createTreeWalker(editorEl, NodeFilter.SHOW_TEXT, null);
+      const textNodes = [];
+      let node;
+      while ((node = walker.nextNode())) textNodes.push(node);
+
+      textNodes.forEach(tn => {
+        if (regex.test(tn.nodeValue)) {
+          tn.nodeValue = tn.nodeValue.replace(regex, () => {
+            count++;
+            return replacement;
+          });
+        }
+      });
+
+      document.getElementById('find-status').textContent = `Заменено совпадений: ${count}`;
+      scheduleSave();
+    }
+
+    function openWordCountModal() {
+      const text = editorEl.innerText || '';
+      const trimmed = text.trim();
+      const words = trimmed ? trimmed.split(/\s+/).length : 0;
+      const chars = text.replace(/\n/g, '').length;
+      const charsNoSpace = text.replace(/\s+/g, '').length;
+      const pages = Math.max(1, Math.ceil(editorEl.scrollHeight / 1056));
+
+      document.getElementById('stat-pages').textContent = pages;
+      document.getElementById('stat-words').textContent = words;
+      document.getElementById('stat-chars').textContent = chars;
+      document.getElementById('stat-chars-nospace').textContent = charsNoSpace;
+      document.getElementById('stat-total-tabs').textContent = appState.tabs.length;
+      openModal('modal-wordcount');
+    }
+
+    function toggleVoiceTyping() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        showToast('Голосовой ввод не поддерживается в этом браузере');
+        return;
+      }
+
+      if (isRecordingVoice && recognition) {
+        recognition.stop();
+        isRecordingVoice = false;
+        document.getElementById('voice-indicator').classList.add('hidden');
+        return;
+      }
+
+      recognition = new SpeechRecognition();
+      recognition.lang = 'ru-RU';
+      recognition.continuous = true;
+      recognition.interimResults = false;
+
+      recognition.onstart = () => {
+        isRecordingVoice = true;
+        document.getElementById('voice-indicator').classList.remove('hidden');
+      };
+
+      recognition.onresult = (event) => {
+        const last = event.results[event.results.length - 1];
+        if (last.isFinal) {
+          const transcript = last[0].transcript;
+          editorEl.focus();
+          document.execCommand('insertText', false, transcript + ' ');
+          scheduleSave();
+        }
+      };
+
+      recognition.onerror = () => {
+        isRecordingVoice = false;
+        document.getElementById('voice-indicator').classList.add('hidden');
+      };
+
+      recognition.onend = () => {
+        isRecordingVoice = false;
+        document.getElementById('voice-indicator').classList.add('hidden');
+      };
+
+      recognition.start();
+    }
+
+    // =========================================================================
+    // IMPORT / EXPORT & BACKUP (GITHUB PAGES READY)
+    // =========================================================================
+    function createNewDocument() {
+      appState = {
+        docTitle: 'Документ без названия',
+        starred: false,
+        activeTabId: 'tab-' + Date.now(),
+        pageless: false,
+        showRuler: true,
+        showSidebar: true,
+        zoom: 1,
+        tabs: [
+          {
+            id: 'tab-' + Date.now(),
+            title: 'Вкладка 1',
+            icon: 'description',
+            content: '<p><br></p>',
+            comments: []
+          }
+        ]
+      };
+      appState.activeTabId = appState.tabs[0].id;
+      renderAll();
+      scheduleSave();
+      showToast('Создан новый чистый документ');
+    }
+
+    function downloadAs(format) {
+      syncCurrentTabContent();
+      const tab = getActiveTab();
+      const safeName = (appState.docTitle + ' - ' + tab.title).replace(/[^a-zа-яё0-9_\-\s]/gi, '_');
+
+      if (format === 'txt') {
+        const blob = new Blob([editorEl.innerText], { type: 'text/plain;charset=utf-8' });
+        triggerDownload(blob, `${safeName}.txt`);
+      } else if (format === 'html') {
+        const fullHtml = `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>${escapeHtml(safeName)}</title><style>body{font-family:Arial,sans-serif;max-width:816px;margin:40px auto;padding:20px;line-height:1.4;}</style></head><body>${tab.content}</body></html>`;
+        const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+        triggerDownload(blob, `${safeName}.html`);
+      } else if (format === 'doc') {
+        const docHtml = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>${escapeHtml(safeName)}</title></head><body>${tab.content}</body></html>`;
+        const blob = new Blob(['\ufeff', docHtml], { type: 'application/msword' });
+        triggerDownload(blob, `${safeName}.doc`);
+      }
+    }
+
+    function exportAllJSON() {
+      syncCurrentTabContent();
+      const blob = new Blob([JSON.stringify(appState, null, 2)], { type: 'application/json;charset=utf-8' });
+      const safeName = appState.docTitle.replace(/[^a-zа-яё0-9_\-\s]/gi, '_');
+      triggerDownload(blob, `${safeName}_all_tabs.json`);
+      showToast('Экспортированы все вкладки в JSON');
+    }
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function triggerFileImport() {
+      document.getElementById('file-import-input').click();
+    }
+
+    function handleFileImport(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const raw = e.target.result;
+        if (file.name.endsWith('.json')) {
+          try {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.tabs)) {
+              appState = parsed;
+              renderAll();
+              scheduleSave();
+              closeAllModals();
+              showToast(`Загружено вкладок: ${appState.tabs.length}`);
+              return;
+            }
+          } catch (err) {
+            showToast('Ошибка чтения JSON-файла');
+          }
+        } else {
+          // Import HTML or TXT into a new tab
+          const newId = 'tab-' + Date.now();
+          const content = file.name.endsWith('.txt')
+            ? raw.split('\n').map(line => `<p>${escapeHtml(line) || '<br>'}</p>`).join('')
+            : raw;
+          appState.tabs.push({
+            id: newId,
+            title: file.name.replace(/\.[^/.]+$/, ''),
+            icon: 'description',
+            content,
+            comments: []
+          });
+          appState.activeTabId = newId;
+          renderAll();
+          scheduleSave();
+          showToast(`Файл импортирован в новую вкладку`);
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    function openBackupModal() {
+      document.getElementById('backup-tab-count').textContent = appState.tabs.length;
+      openModal('modal-backup');
+    }
+
+    // =========================================================================
+    // MODAL & KEYBOARD UTILITIES
+    // =========================================================================
+    function openModal(modalId) {
+      closeAllMenus();
+      document.querySelectorAll('.modal-card').forEach(m => m.classList.add('hidden'));
+      document.getElementById('modal-backdrop').classList.remove('hidden');
+      document.getElementById(modalId).classList.remove('hidden');
+    }
+
+    function closeAllModals() {
+      document.getElementById('modal-backdrop').classList.add('hidden');
+      document.querySelectorAll('.modal-card').forEach(m => m.classList.add('hidden'));
+    }
+
+    function setupKeyboardShortcuts() {
+      document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h') {
+          e.preventDefault();
+          openFindReplaceModal();
+        } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
+          e.preventDefault();
+          openWordCountModal();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          openLinkModal();
+        } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          insertPageBreak();
+        } else if (e.altKey && e.key.toLowerCase() === 't') {
+          e.preventDefault();
+          addNewTab();
+        } else if (e.key === 'Escape') {
+          closeAllModals();
+          closeAllMenus();
+        }
+      });
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const box = document.getElementById('toast-box');
+      box.textContent = msg;
+      box.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        box.classList.add('opacity-0');
+      }, 2800);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+  </script>
+</body>
+</html>
