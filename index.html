@@ -3820,6 +3820,23 @@
 
     function setupKeyboardShortcuts() {
       document.addEventListener('keydown', (e) => {
+        // Delete / Del на сфокусированной вкладке удаляет вкладку; в текстовом редактировании Delete работает как обычно.
+        const deleteKeyPressed = e.key === 'Delete' || e.key === 'Del' || e.code === 'Delete' || e.code === 'NumpadDelete';
+        if (deleteKeyPressed && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const eventTarget = e.target && e.target.nodeType === 1 ? e.target : e.target?.parentElement;
+          const tabRow = eventTarget && eventTarget.closest ? eventTarget.closest('.tab-row') : null;
+          const insideTextField = eventTarget && eventTarget.closest ? eventTarget.closest('input, textarea, select') : null;
+          const isTextEditing = eventTarget?.isContentEditable || (eventTarget?.closest && eventTarget.closest('[contenteditable="true"]'));
+          if (tabRow && !insideTextField && !isTextEditing) {
+            const tabId = tabRow.dataset.tabId || '';
+            if (tabId && getAllTabs().length > 1) {
+              e.preventDefault();
+              e.stopPropagation();
+              deleteTab(tabId);
+              return;
+            }
+          }
+        }
         if ((e.key === 'Delete' || e.key === 'Backspace') && selectedShapeOp) {
           const activeTag = document.activeElement?.tagName;
           if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
@@ -5021,6 +5038,7 @@
       row.dataset.depth = String(depth);
       row.style.setProperty('--tab-depth', String(depth));
       row.draggable = true;
+      row.tabIndex = 0;   // выбор вкладки с клавиатуры; Delete удаляет сфокусированную вкладку
 
       const expandBtn = hasChildren ? `
         <button type="button" class="tab-expand-btn w-5 h-5 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer shrink-0" title="${expanded ? 'Скрыть вложенные вкладки' : 'Показать вложенные вкладки'}" aria-expanded="${expanded ? 'true' : 'false'}" aria-label="${expanded ? 'Скрыть вложенные вкладки' : 'Показать вложенные вкладки'}">
@@ -5136,7 +5154,22 @@
     function renderTabsList() {
       const container = document.getElementById('tabs-list-container');
       if (!container) return;
+      const preservedScrollTop = container.scrollTop || 0;   // innerHTML='' иначе может временно сбросить scrollTop
       container.innerHTML = '';
+
+      // Колесико прокручивает весь список вкладок, в том числе при наведении / удержании любой вкладки и во время drag.
+      container.onwheel = (e) => {
+        let delta = e.deltaY || 0;
+        // Если устройство передаёт только горизонтальный wheel / tilt, используем его для прокрутки списка.
+        if (!delta && e.deltaX) delta = e.deltaX;
+        if (!delta) return;
+
+        if (e.deltaMode === 1) delta *= 24;          // DOM_DELTA_LINE
+        else if (e.deltaMode === 2) delta *= container.clientHeight || 1;   // DOM_DELTA_PAGE
+
+        e.preventDefault();
+        container.scrollTop += delta;
+      };
 
       // Double-click ЛКМ по названию вкладки открывает inline-переименование.
       container.ondblclick = (e) => {
@@ -5153,6 +5186,7 @@
       };
 
       renderTabSiblings(appState.tabs || [], null, 0, container);
+      container.scrollTop = preservedScrollTop;   // вернуть позицию после перерендера (browser clamps, если список стал короче)
     }
 
     function startInlineTabRename(row, tab) {
