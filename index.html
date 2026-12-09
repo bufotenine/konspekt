@@ -3,6 +3,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Документ без названия</title>
+  <!-- Favicon: тот же значок, что стоит слева от названия документа; встроен в один HTML-файл -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjYiIGhlaWdodD0iMzIiIHZpZXdCb3g9IjAgMCAyNiAzMiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4NCiAgICAgICAgICAgIDxwYXRoIGQ9Ik0xNiAwSDNDMS4zNDMxNSAwIDAgMS4zNDMxNSAwIDNWMjlDMCAzMC42NTY5IDEuMzQzMTUgMzIgMyAzMkgyM0MyNC42NTY5IDMyIDI2IDMwLjY1NjkgMjYgMjlWMTBMMTYgMFoiIGZpbGw9IiMyNjg0RkMiPjwvcGF0aD4NCiAgICAgICAgICAgIDxwYXRoIGQ9Ik0xNiAwVjEwSDI2TDE2IDBaIiBmaWxsPSIjMDA2NkRBIj48L3BhdGg+DQogICAgICAgICAgICA8cmVjdCB4PSI1LjUiIHk9IjE1IiB3aWR0aD0iMTUiIGhlaWdodD0iMiIgcng9IjEiIGZpbGw9IndoaXRlIj48L3JlY3Q+DQogICAgICAgICAgICA8cmVjdCB4PSI1LjUiIHk9IjE5LjUiIHdpZHRoPSIxNSIgaGVpZ2h0PSIyIiByeD0iMSIgZmlsbD0id2hpdGUiPjwvcmVjdD4NCiAgICAgICAgICAgIDxyZWN0IHg9IjUuNSIgeT0iMjQiIHdpZHRoPSIxMCIgaGVpZ2h0PSIyIiByeD0iMSIgZmlsbD0id2hpdGUiPjwvcmVjdD4NCiAgICAgICAgICA8L3N2Zz4=">
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -580,13 +582,13 @@
 
         <div class="flex flex-col min-w-0">
           <!-- Title & Star Row -->
-          <div class="flex items-center gap-1.5">
-            <input id="doc-title-input" type="text" value="Документ без названия" aria-label="Название документа" class="text-[17px] font-semibold text-[#1F1F1F] bg-transparent border border-transparent hover:border-[#C4C7C5] focus:border-[#0B57D0] focus:bg-white rounded-md px-1.5 py-0.5 outline-none transition min-w-[140px] max-w-[340px] truncate">
-            <button id="doc-lock-badge" type="button" onclick="lockCurrentDocument()" title="Заблокировать документ" class="hidden w-7 h-7 rounded-full hover:bg-[#E8EAED] items-center justify-center text-[#0B57D0] shrink-0 cursor-pointer">
-              <span class="material-symbols-outlined text-[18px]">lock</span>
-            </button>
+          <div class="flex items-center gap-0.5">
+            <input id="doc-title-input" type="text" value="Документ без названия" aria-label="Название документа" class="text-[17px] font-semibold text-[#1F1F1F] bg-transparent border border-transparent hover:border-[#C4C7C5] focus:border-[#0B57D0] focus:bg-white rounded-md pl-1 pr-0.5 py-0.5 outline-none transition min-w-[18px] max-w-[340px] truncate">
             <button id="star-btn" onclick="toggleStar()" title="Пометить" class="w-7 h-7 rounded-full hover:bg-[#E8EAED] flex items-center justify-center text-[#444746] transition cursor-pointer shrink-0 is-clicked-pop">
               <span id="star-icon" class="material-symbols-outlined text-[19px]">star</span>
+            </button>
+            <button id="doc-lock-badge" type="button" onclick="lockCurrentDocument()" title="Заблокировать документ" class="hidden w-7 h-7 rounded-full hover:bg-[#E8EAED] items-center justify-center text-[#0B57D0] shrink-0 cursor-pointer">
+              <span class="material-symbols-outlined text-[18px]">lock</span>
             </button>
           </div>
 
@@ -1422,6 +1424,9 @@
       persistenceReady = !persistenceLoadFailed;
 
       renderAll();
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => resizeDocumentTitleInput()).catch(() => {});
+      }
       setupMenusAndPopovers();
       setupKeyboardShortcuts();
       setupEditorTabAndLists();
@@ -1769,12 +1774,54 @@
       document.title = rawTitle ? String(appState.docTitle) : 'Документ без названия';
     }
 
+    let documentTitleMeasureCanvas = null;
+
+    // Подгоняем ширину поля под фактическую длину названия,
+    // чтобы звёздочка всегда находилась рядом с его концом, а не после фиксированного пустого места.
+    function resizeDocumentTitleInput() {
+      if (!titleInputEl) return;
+      const value = titleInputEl.value || '';
+      let styles;
+      try { styles = window.getComputedStyle(titleInputEl); } catch (err) { return; }
+
+      const numericStyle = (name, fallback = 0) => {
+        const n = parseFloat(styles[name]);
+        return Number.isFinite(n) ? n : fallback;
+      };
+      const horizontalPadding = numericStyle('paddingLeft') + numericStyle('paddingRight');
+      const horizontalBorder = numericStyle('borderLeftWidth') + numericStyle('borderRightWidth');
+      const maxWidthRaw = parseFloat(styles.maxWidth);
+      const maxWidth = Number.isFinite(maxWidthRaw) && maxWidthRaw > 0 ? maxWidthRaw : 340;
+      const minWidth = Math.min(18, maxWidth);
+      const extraWidth = horizontalPadding + horizontalBorder + 1;
+      let textWidth = value ? value.length * 9 : 0;
+
+      try {
+        if (!documentTitleMeasureCanvas) documentTitleMeasureCanvas = document.createElement('canvas');
+        const ctx = documentTitleMeasureCanvas.getContext('2d');
+        if (ctx) {
+          const fontStyle = styles.fontStyle || 'normal';
+          const fontVariant = styles.fontVariant || 'normal';
+          const fontWeight = styles.fontWeight || '600';
+          const fontSize = styles.fontSize || '17px';
+          const fontFamily = styles.fontFamily || 'Nunito, sans-serif';
+          ctx.font = `${fontStyle} ${fontVariant} ${fontWeight} ${fontSize} ${fontFamily}`;
+          textWidth = value ? ctx.measureText(value).width : 0;
+        }
+      } catch (err) {}
+
+      const measuredWidth = Math.ceil(textWidth + extraWidth);
+      const width = Math.max(minWidth, Math.min(maxWidth, measuredWidth));
+      titleInputEl.style.width = `${width}px`;
+    }
+
     function renderAll() {
       resetImageMoveHistory();
       syncDocumentBrowserTitle();
       if (titleInputEl && document.activeElement !== titleInputEl) {
         titleInputEl.value = appState.docTitle || 'Документ без названия';
       }
+      resizeDocumentTitleInput();
 
       const starIcon = document.getElementById('star-icon');
       if (starIcon) {
@@ -3150,6 +3197,7 @@
     titleInputEl.addEventListener('input', (e) => {
       appState.docTitle = e.target.value;
       syncDocumentBrowserTitle();
+      resizeDocumentTitleInput();
       scheduleSave();
     });
 
@@ -3159,6 +3207,7 @@
         titleInputEl.value = appState.docTitle;
       }
       syncDocumentBrowserTitle();
+      resizeDocumentTitleInput();
       scheduleSave();
     });
 
