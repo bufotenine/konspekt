@@ -529,6 +529,41 @@
     }
     .tab-row.drag-over {
       box-shadow: inset 0 -3px 0 var(--accent-blue);
+      outline: 1px dashed rgba(11, 87, 208, 0.45);
+      outline-offset: -2px;
+    }
+    .tab-row-nested {
+      margin-left: calc(18px * var(--tab-depth, 1));
+      width: calc(100% - calc(18px * var(--tab-depth, 1)));
+      font-size: 12.5px;
+      padding-top: 5px;
+      padding-bottom: 5px;
+    }
+    .tab-row-nested .tab-icon-btn {
+      flex-basis: 22px;
+      width: 22px;
+      height: 22px;
+    }
+    .tab-row-nested .tab-icon-btn.material-symbols-outlined { font-size: 16px; }
+    .tab-row-nested .tab-title-label { font-size: 12.5px; }
+    .tab-expand-btn {
+      flex-shrink: 0;
+      width: 20px;
+      height: 20px;
+      margin-left: -4px;
+      margin-right: -2px;
+      color: #444746;
+    }
+    .tab-drop-zone {
+      height: 7px;
+      margin-left: calc(18px * var(--tab-depth, 0));
+      margin-right: 0;
+      border-radius: 9999px;
+      transition: background-color 0.1s ease, box-shadow 0.1s ease;
+    }
+    .tab-drop-zone.drag-over {
+      background-color: rgba(11, 87, 208, 0.22);
+      box-shadow: inset 0 0 0 1px rgba(11, 87, 208, 0.5);
     }
 
     /* Modal Backdrop */
@@ -1380,7 +1415,9 @@
           title: 'Без названия',
           content: '',
           drawingDataUrl: '',
-          maxPages: 1
+          maxPages: 1,
+          children: [],
+          expanded: true
         }
       ]
     };
@@ -1522,7 +1559,9 @@
         content: t.content || '',
         drawingDataUrl: t.drawingDataUrl || '',
         maxPages: t.maxPages || 1,
-        emoji: t.emoji || ''
+        emoji: t.emoji || '',
+        children: Array.isArray(t.children) ? t.children.map((child, childIdx) => normalizeRestoredTab(child, childIdx)) : [],
+        expanded: t.expanded !== false
       });
     }
 
@@ -1539,7 +1578,9 @@
       if (!appState.tabs.length) {
         appState.tabs = [normalizeRestoredTab({ id: 'tab-1' }, 0)];
       }
-      if (!appState.tabs.some(t => t.id === appState.activeTabId)) appState.activeTabId = appState.tabs[0].id;
+      if (!getAllTabs(appState.tabs).some(t => t.id === appState.activeTabId)) {
+        appState.activeTabId = getAllTabs(appState.tabs)[0].id;
+      }
 
       documentsLibrary = Array.isArray(saved.documentsLibrary) ? saved.documentsLibrary : [];
       documentsLibrary = documentsLibrary
@@ -1744,7 +1785,7 @@
     }
 
     function getActiveTab() {
-      return appState.tabs.find(t => t.id === appState.activeTabId) || appState.tabs[0];
+      return findTab(appState.activeTabId) || getAllTabs()[0] || (appState.tabs || [])[0];
     }
 
     // Гарантирует, что на пустом листе есть первая строка в основном потоке (не только canvas)
@@ -3158,7 +3199,7 @@
       let totalWords = 0;
       let totalChars = 0;
       let totalCharsNoSpace = 0;
-      appState.tabs.forEach(t => {
+      getAllTabs().forEach(t => {
         const st = computeTextStats(t.content, t);
         totalPages += st.pages;
         totalWords += st.words;
@@ -3296,7 +3337,9 @@
             title: 'Без названия',
             content: '',
             drawingDataUrl: '',
-            maxPages: 1
+            maxPages: 1,
+            children: [],
+            expanded: true
           }
         ]
       };
@@ -3365,7 +3408,7 @@
                 <span>${escapeHtml(doc.title)}</span>
                 ${doc.password ? '<span class="material-symbols-outlined text-[15px] text-[#747775]" title="Защищено паролем">lock</span>' : ''}
               </div>
-              <div class="text-[11px] text-[#747775]">Изменено: ${escapeHtml(doc.updatedAt)} · Вкладок: ${doc.state?.tabs?.length || 1}</div>
+              <div class="text-[11px] text-[#747775]">Изменено: ${escapeHtml(doc.updatedAt)} · Вкладок: ${getAllTabs(doc.state?.tabs || []).length || 1}</div>
             </div>
           </div>
           <div class="flex items-center gap-1 shrink-0">
@@ -3452,7 +3495,7 @@
         appState.docTitle = cleanTitle;
         appState.starred = false;
         appState.password = '';
-        appState.tabs = [{ id: 'tab-1', title: 'Основная', content: bodyHtml, drawingDataUrl: '', comments: [], maxPages: 1 }];
+        appState.tabs = [{ id: 'tab-1', title: 'Основная', content: bodyHtml, drawingDataUrl: '', comments: [], maxPages: 1, children: [], expanded: true }];
         appState.activeTabId = 'tab-1';
         renderAll();
         updateDocumentAddressBar(appState.currentDocId);
@@ -3666,15 +3709,7 @@
             const docId = id || parsed.id || newDocumentId();
             appState.currentDocId = docId;
             appState.docTitle = parsed.t || 'Документ без названия';
-            appState.tabs = parsed.tabs.map((tab, idx) => ({
-              id: tab.id || `tab-${idx + 1}`,
-              title: tab.title || 'Без названия',
-              content: tab.content || '',
-              emoji: tab.emoji || '',
-              drawingDataUrl: tab.drawingDataUrl || '',
-              maxPages: tab.maxPages || 1,
-              drawOps: Array.isArray(tab.drawOps) ? tab.drawOps : []
-            }));
+            appState.tabs = parsed.tabs.map((tab, idx) => normalizeRestoredTab(tab, idx));
             appState.activeTabId = appState.tabs[0].id;
             renderAll();
             scheduleSave();
@@ -3747,7 +3782,7 @@
     function exportDocumentHTML() {
       closeAllDropdowns();
       syncCurrentTabContent();
-      const tabsHtml = appState.tabs.map(t => `
+      const tabsHtml = getAllTabs().map(t => `
         <section style="margin-bottom: 40px;">
           <h2 style="color:#0B57D0; border-bottom:1px solid #E1E5EA; padding-bottom:6px;">${escapeHtml(t.title)}</h2>
           <div>${t.content}</div>
@@ -4765,7 +4800,7 @@
     }
 
     function removeTabEmoji() {
-      const tab = appState.tabs.find(t => t.id === tabIconMenuTargetId);
+      const tab = findTab(tabIconMenuTargetId);
       if (tab) {
         tab.emoji = '';
         renderTabsList();
@@ -4810,7 +4845,7 @@
     }
 
     function selectTabEmoji(emoji) {
-      const tab = appState.tabs.find(t => t.id === tabEmojiPickerTargetId);
+      const tab = findTab(tabEmojiPickerTargetId);
       if (tab) {
         tab.emoji = emoji;
         renderTabsList();
@@ -4823,26 +4858,276 @@
 
     function clearTabDragState() {
       draggedTabId = null;
-      document.querySelectorAll('.tab-row.is-dragging, .tab-row.drag-over').forEach(el => {
+      document.querySelectorAll('.tab-row.is-dragging, .tab-row.drag-over, .tab-drop-zone.drag-over').forEach(el => {
         el.classList.remove('is-dragging', 'drag-over');
       });
     }
 
-    // Native drag-and-drop: перенос вкладки после целевой, без внешних библиотек.
-    function reorderTab(draggedId, targetId) {
-      if (!draggedId || !targetId || draggedId === targetId) return false;
-      const tabs = appState.tabs;
-      const fromIndex = tabs.findIndex(t => t.id === draggedId);
-      if (fromIndex < 0 || !tabs.some(t => t.id === targetId)) return false;
+    function findTab(tabId, tabs = appState.tabs) {
+      for (const tab of (tabs || [])) {
+        if (tab.id === tabId) return tab;
+        const found = findTab(tabId, tab.children || []);
+        if (found) return found;
+      }
+      return null;
+    }
 
-      try { _serializeToTab(); } catch (err) {}   // не потерять правки активной вкладки
-      const [movedTab] = tabs.splice(fromIndex, 1);
-      const targetIndexAfterRemoval = tabs.findIndex(t => t.id === targetId);
-      const insertIndex = targetIndexAfterRemoval >= 0 ? targetIndexAfterRemoval + 1 : tabs.length;
-      tabs.splice(insertIndex, 0, movedTab);   // «под / после» целевой вкладки
+    function getAllTabs(tabs = appState.tabs, output = []) {
+      for (const tab of (tabs || [])) {
+        output.push(tab);
+        getAllTabs(tab.children || [], output);
+      }
+      return output;
+    }
+
+    function findTabContext(tabId, tabs = appState.tabs, parentId = null) {
+      const list = tabs || [];
+      for (let i = 0; i < list.length; i++) {
+        const tab = list[i];
+        if (tab.id === tabId) return { node: tab, siblings: list, index: i, parentId };
+        const found = findTabContext(tabId, tab.children || [], tab.id);
+        if (found) return found;
+      }
+      return null;
+    }
+
+    function findTabInSubtree(tab, targetId) {
+      if (!tab || !targetId) return false;
+      if (tab.id === targetId) return true;
+      return (tab.children || []).some(child => findTabInSubtree(child, targetId));
+    }
+
+    function getTabSiblings(parentId) {
+      if (!parentId) return appState.tabs;
+      const parent = findTab(parentId);
+      if (!parent) return null;
+      if (!Array.isArray(parent.children)) parent.children = [];
+      return parent.children;
+    }
+
+    function finishTabMove() {
       renderAll();
       scheduleSave();
+    }
+
+    // Вставка между sibling-вкладками внутри parentId. insertionIndex задаётся rendered drop-zone.
+    function moveTabToParentIndex(draggedId, parentId, insertionIndex) {
+      if (!draggedId || draggedId === parentId) return false;
+      const sourceContext = findTabContext(draggedId);
+      if (!sourceContext) return false;
+      if (parentId && !findTab(parentId)) return false;
+      if (parentId && findTabInSubtree(sourceContext.node, parentId)) return false;   // не внутрь собственного потомка
+
+      try { _serializeToTab(); } catch (err) {}   // сохранить правки активной вкладки
+      const siblingsBefore = getTabSiblings(parentId);
+      if (!siblingsBefore) return false;
+
+      const rawIndex = Number(insertionIndex);
+      const requestedOriginalIndex = Number.isFinite(rawIndex) ? Math.max(0, Math.floor(rawIndex)) : siblingsBefore.length;
+      let requestedIndex = Math.max(0, Math.min(requestedOriginalIndex, siblingsBefore.length));
+
+      // Drop-zone отрендерена с учётом текущей позиции source; после remove индексы siblings сдвигаются.
+      if (sourceContext.parentId === parentId && sourceContext.index < requestedIndex) requestedIndex--;
+
+      const movedTab = sourceContext.siblings.splice(sourceContext.index, 1)[0];
+      if (!movedTab) return false;
+      const targetSiblings = getTabSiblings(parentId);
+      if (!targetSiblings) return false;
+      const insertAt = Math.max(0, Math.min(requestedIndex, targetSiblings.length));
+      targetSiblings.splice(insertAt, 0, movedTab);
+      if (parentId) {
+        const parent = findTab(parentId);
+        if (parent) parent.expanded = true;
+      }
+      finishTabMove();
       return true;
+    }
+
+    // Вставка внутрь другой вкладки. Первая / единственная вложенная вкладка встаёт справа и меньше.
+    function moveTabInto(draggedId, targetId) {
+      if (!draggedId || !targetId || draggedId === targetId) return false;
+      const sourceContext = findTabContext(draggedId);
+      const target = findTab(targetId);
+      if (!sourceContext || !target) return false;
+      if (findTabInSubtree(sourceContext.node, targetId)) return false;   // нельзя поместить родителя в собственного потомка
+
+      try { _serializeToTab(); } catch (err) {}   // не потерять правки активной вкладки
+      const movedTab = sourceContext.siblings.splice(sourceContext.index, 1)[0];
+      if (!movedTab) return false;
+      if (!Array.isArray(target.children)) target.children = [];
+      target.children.push(movedTab);
+      target.expanded = true;
+      finishTabMove();
+      return true;
+    }
+
+    // Сохраняем прежнее имя для внешних вызовов: reorderTab(source,target) = insert inside target.
+    function reorderTab(draggedId, targetId) { return moveTabInto(draggedId, targetId); }
+
+    function toggleTabExpanded(tabId) {
+      const tab = findTab(tabId);
+      if (!tab) return;
+      tab.expanded = tab.expanded === false;   // expanded=false -> true, expanded=true/undefined -> false
+      renderTabsList();
+      scheduleSave();
+    }
+
+    function getTabDragSourceId(e) {
+      let sourceId = draggedTabId || '';
+      if (!sourceId && e.dataTransfer) {
+        try { sourceId = e.dataTransfer.getData('text/plain') || ''; } catch (err) {}
+      }
+      return sourceId;
+    }
+
+    function appendTabDropZone(container, parentId, insertionIndex, depth) {
+      const zone = document.createElement('div');
+      zone.className = 'tab-drop-zone';
+      zone.dataset.parentId = parentId || '';
+      zone.dataset.insertionIndex = String(insertionIndex);
+      zone.style.setProperty('--tab-depth', String(depth));
+      zone.setAttribute('aria-label', 'Вставить вкладку здесь');
+
+      zone.ondragover = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        zone.classList.add('drag-over');
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      };
+      zone.ondragleave = (e) => {
+        if (!e.relatedTarget || !zone.contains(e.relatedTarget)) zone.classList.remove('drag-over');
+      };
+      zone.ondrop = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        zone.classList.remove('drag-over');
+        moveTabToParentIndex(getTabDragSourceId(e), parentId, insertionIndex);
+        clearTabDragState();
+      };
+      container.appendChild(zone);
+    }
+
+    function appendTabRow(container, tab, depth) {
+      const isActive = tab.id === appState.activeTabId;
+      const children = Array.isArray(tab.children) ? tab.children : [];
+      const hasChildren = children.length > 0;
+      const expanded = tab.expanded !== false;
+      const row = document.createElement('div');
+      row.className = `tab-row group ${isActive ? 'active' : ''} ${depth > 0 ? 'tab-row-nested' : ''} ${hasChildren ? 'has-children' : ''}`;
+      row.dataset.tabId = tab.id;
+      row.dataset.depth = String(depth);
+      row.style.setProperty('--tab-depth', String(depth));
+      row.draggable = true;
+
+      const expandBtn = hasChildren ? `
+        <button type="button" class="tab-expand-btn w-5 h-5 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer shrink-0" title="${expanded ? 'Скрыть вложенные вкладки' : 'Показать вложенные вкладки'}" aria-expanded="${expanded ? 'true' : 'false'}" aria-label="${expanded ? 'Скрыть вложенные вкладки' : 'Показать вложенные вкладки'}">
+          <span class="material-symbols-outlined text-[18px]">${expanded ? 'keyboard_arrow_down' : 'keyboard_arrow_right'}</span>
+        </button>` : '';
+
+      row.innerHTML = `
+        <div class="flex items-center gap-1.5 min-w-0 flex-1">
+          ${expandBtn}
+          ${tab.emoji
+            ? `<span class="tab-icon-btn emoji-font w-6 h-6 rounded-md flex items-center justify-center text-[16px] leading-none cursor-pointer select-none hover:bg-black/10 transition-colors" title="Изменить значок вкладки">${escapeHtml(tab.emoji)}</span>`
+            : `<span class="tab-icon-btn material-symbols-outlined w-6 h-6 rounded-md flex items-center justify-center text-[18px] cursor-pointer hover:bg-black/10 transition-colors ${isActive ? 'text-[#0B57D0]' : 'text-[#444746]'}" title="Изменить значок вкладки">article</span>`}
+          <span class="tab-title-label truncate">${escapeHtml(tab.title)}</span>
+        </div>
+        <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+          <button type="button" class="tab-rename-btn w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer" title="Переименовать">
+            <span class="material-symbols-outlined text-[15px]">edit</span>
+          </button>
+          ${getAllTabs().length > 1 ? `
+            <button type="button" class="tab-del-btn w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer" title="Удалить вкладку">
+              <span class="material-symbols-outlined text-[15px]">close</span>
+            </button>
+          ` : ''}
+        </div>
+      `;
+
+      const renameBtn = row.querySelector('.tab-rename-btn');
+
+      row.ondragstart = (e) => {
+        const target = e.target;
+        if (target && target.closest && target.closest('input, button')) {
+          e.preventDefault();   // не начинать перетаскивание из кнопок и inline-переименования
+          return;
+        }
+        draggedTabId = tab.id;
+        row.classList.add('is-dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          try { e.dataTransfer.setData('text/plain', tab.id); } catch (err) {}
+        }
+      };
+
+      // Drop по самой вкладке = вложить внутрь; между вкладками отдельные drop-zones.
+      row.ondragover = (e) => {
+        e.preventDefault();   // разрешить drop
+        if (draggedTabId && draggedTabId !== tab.id) {
+          row.classList.add('drag-over');
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        }
+      };
+      row.ondragleave = (e) => {
+        if (!e.relatedTarget || !row.contains(e.relatedTarget)) row.classList.remove('drag-over');
+      };
+      row.ondrop = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        row.classList.remove('drag-over');
+        moveTabInto(getTabDragSourceId(e), tab.id);
+        clearTabDragState();
+      };
+      row.ondragend = () => clearTabDragState();
+      row.onclick = () => switchTab(tab.id);
+
+      const expandToggleBtn = row.querySelector('.tab-expand-btn');
+      if (expandToggleBtn) {
+        expandToggleBtn.onclick = (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          toggleTabExpanded(tab.id);
+        };
+      }
+
+      const iconBtn = row.querySelector('.tab-icon-btn');
+      if (iconBtn) {
+        iconBtn.onclick = (e) => {
+          e.stopPropagation();
+          handleTabIconClick(tab, iconBtn);
+        };
+      }
+
+      if (renameBtn) {
+        renameBtn.onclick = (e) => {
+          e.stopPropagation();
+          startInlineTabRename(row, tab);
+        };
+      }
+
+      const delBtn = row.querySelector('.tab-del-btn');
+      if (delBtn) {
+        delBtn.onclick = (e) => {
+          e.stopPropagation();
+          deleteTab(tab.id);
+        };
+      }
+
+      container.appendChild(row);
+      return row;
+    }
+
+    function renderTabSiblings(siblings, parentId, depth, container) {
+      const list = Array.isArray(siblings) ? siblings : [];
+      appendTabDropZone(container, parentId, 0, depth);
+      list.forEach((tab, index) => {
+        appendTabRow(container, tab, depth);
+        const children = Array.isArray(tab.children) ? tab.children : [];
+        if (children.length > 0 && tab.expanded !== false) {
+          renderTabSiblings(children, tab.id, depth + 1, container);
+        }
+        appendTabDropZone(container, parentId, index + 1, depth);
+      });
     }
 
     function renderTabsList() {
@@ -4860,103 +5145,11 @@
         e.stopPropagation();
         const row = label.closest('.tab-row');
         const tabId = row ? row.dataset.tabId : '';
-        const tab = appState.tabs.find(t => t.id === tabId);
+        const tab = findTab(tabId);
         if (tab) startInlineTabRename(row, tab);
       };
 
-      appState.tabs.forEach(tab => {
-        const isActive = tab.id === appState.activeTabId;
-        const row = document.createElement('div');
-        row.className = `tab-row group ${isActive ? 'active' : ''}`;
-        row.dataset.tabId = tab.id;
-        row.draggable = true;
-        row.innerHTML = `
-          <div class="flex items-center gap-2.5 min-w-0 flex-1">
-            ${tab.emoji
-              ? `<span class="tab-icon-btn emoji-font w-6 h-6 rounded-md flex items-center justify-center text-[16px] leading-none cursor-pointer select-none hover:bg-black/10 transition-colors" title="Изменить значок вкладки">${escapeHtml(tab.emoji)}</span>`
-              : `<span class="tab-icon-btn material-symbols-outlined w-6 h-6 rounded-md flex items-center justify-center text-[18px] cursor-pointer hover:bg-black/10 transition-colors ${isActive ? 'text-[#0B57D0]' : 'text-[#444746]'}" title="Изменить значок вкладки">article</span>`}
-            <span class="tab-title-label truncate">${escapeHtml(tab.title)}</span>
-          </div>
-          <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-            <button type="button" class="tab-rename-btn w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer" title="Переименовать">
-              <span class="material-symbols-outlined text-[15px]">edit</span>
-            </button>
-            ${appState.tabs.length > 1 ? `
-              <button type="button" class="tab-del-btn w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer" title="Удалить вкладку">
-                <span class="material-symbols-outlined text-[15px]">close</span>
-              </button>
-            ` : ''}
-          </div>
-        `;
-
-        row.ondragstart = (e) => {
-          const target = e.target;
-          if (target && target.closest && target.closest('input, button')) {
-            e.preventDefault();   // не начинать перетаскивание из кнопок и inline-переименования
-            return;
-          }
-          draggedTabId = tab.id;
-          row.classList.add('is-dragging');
-          if (e.dataTransfer) {
-            e.dataTransfer.effectAllowed = 'move';
-            try { e.dataTransfer.setData('text/plain', tab.id); } catch (err) {}
-          }
-        };
-
-        row.ondragover = (e) => {
-          e.preventDefault();   // разрешить drop
-          if (draggedTabId && draggedTabId !== tab.id) {
-            row.classList.add('drag-over');
-            if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-          }
-        };
-
-        row.ondragleave = (e) => {
-          if (!e.relatedTarget || !row.contains(e.relatedTarget)) row.classList.remove('drag-over');
-        };
-
-        row.ondrop = (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          row.classList.remove('drag-over');
-          let sourceId = draggedTabId || '';
-          if (!sourceId && e.dataTransfer) {
-            try { sourceId = e.dataTransfer.getData('text/plain') || ''; } catch (err) {}
-          }
-          reorderTab(sourceId, tab.id);   // перетаскиваемая вкладка встаёт после целевой
-          clearTabDragState();
-        };
-
-        row.ondragend = () => clearTabDragState();
-
-        row.onclick = () => switchTab(tab.id);
-
-        const iconBtn = row.querySelector('.tab-icon-btn');
-        if (iconBtn) {
-          iconBtn.onclick = (e) => {
-            e.stopPropagation();
-            handleTabIconClick(tab, iconBtn);
-          };
-        }
-
-        const renameBtn = row.querySelector('.tab-rename-btn');
-        if (renameBtn) {
-          renameBtn.onclick = (e) => {
-            e.stopPropagation();
-            startInlineTabRename(row, tab);
-          };
-        }
-
-        const delBtn = row.querySelector('.tab-del-btn');
-        if (delBtn) {
-          delBtn.onclick = (e) => {
-            e.stopPropagation();
-            deleteTab(tab.id);
-          };
-        }
-
-        container.appendChild(row);
-      });
+      renderTabSiblings(appState.tabs || [], null, 0, container);
     }
 
     function startInlineTabRename(row, tab) {
@@ -5000,28 +5193,42 @@
     function addNewTab() {
       hideImageResizeOverlay();
       syncCurrentTabContent();
-      const newId = 'tab-' + Date.now();
+      const newId = 'tab-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
       appState.tabs.push({
         id: newId,
-        title: `Вкладка ${appState.tabs.length + 1}`,
+        title: `Вкладка ${getAllTabs().length + 1}`,
         content: '',
         drawingDataUrl: '',
-        maxPages: 1
+        maxPages: 1,
+        children: [],
+        expanded: true
       });
       appState.activeTabId = newId;
       drawUndoStack = [];
       renderAll();
     }
 
+    function removeTabFromTree(list, tabId) {
+      const siblings = list || [];
+      for (let i = 0; i < siblings.length; i++) {
+        if (siblings[i].id === tabId) {
+          siblings.splice(i, 1);
+          return true;
+        }
+        if (removeTabFromTree(siblings[i].children || [], tabId)) return true;
+      }
+      return false;
+    }
+
     function deleteTab(tabId) {
-      if (appState.tabs.length <= 1) return;
-      const idx = appState.tabs.findIndex(t => t.id === tabId);
-      appState.tabs = appState.tabs.filter(t => t.id !== tabId);
-      if (appState.activeTabId === tabId) {
-        const nextTab = appState.tabs[Math.max(0, idx - 1)];
-        appState.activeTabId = nextTab.id;
+      if (getAllTabs().length <= 1) return;
+      try { _serializeToTab(); } catch (err) {}
+      removeTabFromTree(appState.tabs, tabId);
+      if (!findTab(appState.activeTabId)) {
+        appState.activeTabId = getAllTabs()[0]?.id || 'tab-1';
       }
       renderAll();
+      scheduleSave();
     }
 
     // =========================================================================
