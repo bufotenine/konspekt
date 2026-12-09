@@ -492,6 +492,10 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      width: 100%;
+      min-width: 0;
+      margin-left: 0;
+      margin-right: 0;
       padding: 7px 12px;
       border-radius: 9999px;
       font-size: 13.5px;
@@ -506,6 +510,25 @@
     .tab-row.active {
       background-color: var(--bg-pill-active);
       color: #041E49;
+    }
+    .tab-row .tab-icon-btn {
+      flex-shrink: 0;
+      flex-basis: 24px;
+      width: 24px;
+      height: 24px;
+      margin-left: 0;
+      padding-left: 0;
+    }
+    .tab-row .tab-title-label {
+      min-width: 0;
+      margin-left: 0;
+      padding-left: 0;
+    }
+    .tab-row.is-dragging {
+      opacity: 0.55;
+    }
+    .tab-row.drag-over {
+      box-shadow: inset 0 -3px 0 var(--accent-blue);
     }
 
     /* Modal Backdrop */
@@ -4796,6 +4819,32 @@
       // Меню с эмодзи не закрывается после выбора; закрытие - крестик или клик снаружи
     }
 
+    let draggedTabId = null;
+
+    function clearTabDragState() {
+      draggedTabId = null;
+      document.querySelectorAll('.tab-row.is-dragging, .tab-row.drag-over').forEach(el => {
+        el.classList.remove('is-dragging', 'drag-over');
+      });
+    }
+
+    // Native drag-and-drop: перенос вкладки после целевой, без внешних библиотек.
+    function reorderTab(draggedId, targetId) {
+      if (!draggedId || !targetId || draggedId === targetId) return false;
+      const tabs = appState.tabs;
+      const fromIndex = tabs.findIndex(t => t.id === draggedId);
+      if (fromIndex < 0 || !tabs.some(t => t.id === targetId)) return false;
+
+      try { _serializeToTab(); } catch (err) {}   // не потерять правки активной вкладки
+      const [movedTab] = tabs.splice(fromIndex, 1);
+      const targetIndexAfterRemoval = tabs.findIndex(t => t.id === targetId);
+      const insertIndex = targetIndexAfterRemoval >= 0 ? targetIndexAfterRemoval + 1 : tabs.length;
+      tabs.splice(insertIndex, 0, movedTab);   // «под / после» целевой вкладки
+      renderAll();
+      scheduleSave();
+      return true;
+    }
+
     function renderTabsList() {
       const container = document.getElementById('tabs-list-container');
       if (!container) return;
@@ -4820,6 +4869,7 @@
         const row = document.createElement('div');
         row.className = `tab-row group ${isActive ? 'active' : ''}`;
         row.dataset.tabId = tab.id;
+        row.draggable = true;
         row.innerHTML = `
           <div class="flex items-center gap-2.5 min-w-0 flex-1">
             ${tab.emoji
@@ -4838,6 +4888,46 @@
             ` : ''}
           </div>
         `;
+
+        row.ondragstart = (e) => {
+          const target = e.target;
+          if (target && target.closest && target.closest('input, button')) {
+            e.preventDefault();   // не начинать перетаскивание из кнопок и inline-переименования
+            return;
+          }
+          draggedTabId = tab.id;
+          row.classList.add('is-dragging');
+          if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = 'move';
+            try { e.dataTransfer.setData('text/plain', tab.id); } catch (err) {}
+          }
+        };
+
+        row.ondragover = (e) => {
+          e.preventDefault();   // разрешить drop
+          if (draggedTabId && draggedTabId !== tab.id) {
+            row.classList.add('drag-over');
+            if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+          }
+        };
+
+        row.ondragleave = (e) => {
+          if (!e.relatedTarget || !row.contains(e.relatedTarget)) row.classList.remove('drag-over');
+        };
+
+        row.ondrop = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          row.classList.remove('drag-over');
+          let sourceId = draggedTabId || '';
+          if (!sourceId && e.dataTransfer) {
+            try { sourceId = e.dataTransfer.getData('text/plain') || ''; } catch (err) {}
+          }
+          reorderTab(sourceId, tab.id);   // перетаскиваемая вкладка встаёт после целевой
+          clearTabDragState();
+        };
+
+        row.ondragend = () => clearTabDragState();
 
         row.onclick = () => switchTab(tab.id);
 
