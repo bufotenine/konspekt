@@ -910,7 +910,7 @@
     </button>
 
     <!-- Left Sidebar (Document Tabs) -->
-    <aside id="left-sidebar" class="w-[248px] bg-[#F8F9FA] px-3 py-3 flex flex-col shrink-0 select-none">
+    <aside id="left-sidebar" class="w-[300px] bg-[#F8F9FA] px-3 py-3 flex flex-col shrink-0 select-none">
       <div class="flex items-center justify-between mb-3 px-1">
         <button id="toggle-sidebar-btn" onclick="toggleSidebar(false)" title="Свернуть панель вкладок" class="w-8 h-8 rounded-full hover:bg-[#E8EAED] flex items-center justify-center text-[#444746] cursor-pointer">
           <span class="material-symbols-outlined">arrow_back</span>
@@ -4801,10 +4801,25 @@
       if (!container) return;
       container.innerHTML = '';
 
+      // Double-click ЛКМ по названию вкладки открывает inline-переименование.
+      container.ondblclick = (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        const target = e.target;
+        const label = target && target.closest ? target.closest('.tab-title-label') : null;
+        if (!label || !container.contains(label)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const row = label.closest('.tab-row');
+        const tabId = row ? row.dataset.tabId : '';
+        const tab = appState.tabs.find(t => t.id === tabId);
+        if (tab) startInlineTabRename(row, tab);
+      };
+
       appState.tabs.forEach(tab => {
         const isActive = tab.id === appState.activeTabId;
         const row = document.createElement('div');
         row.className = `tab-row group ${isActive ? 'active' : ''}`;
+        row.dataset.tabId = tab.id;
         row.innerHTML = `
           <div class="flex items-center gap-2.5 min-w-0 flex-1">
             ${tab.emoji
