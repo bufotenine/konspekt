@@ -2,7 +2,7 @@
 <html lang="ru"><head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Google Документы</title>
+  <title>Документ без названия</title>
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -1764,8 +1764,14 @@
       } catch (err) {}
     }
 
+    function syncDocumentBrowserTitle() {
+      const rawTitle = appState ? String(appState.docTitle || '').trim() : '';
+      document.title = rawTitle ? String(appState.docTitle) : 'Документ без названия';
+    }
+
     function renderAll() {
       resetImageMoveHistory();
+      syncDocumentBrowserTitle();
       if (titleInputEl && document.activeElement !== titleInputEl) {
         titleInputEl.value = appState.docTitle || 'Документ без названия';
       }
@@ -3143,6 +3149,7 @@
     // =========================================================================
     titleInputEl.addEventListener('input', (e) => {
       appState.docTitle = e.target.value;
+      syncDocumentBrowserTitle();
       scheduleSave();
     });
 
@@ -3151,6 +3158,7 @@
         appState.docTitle = 'Документ без названия';
         titleInputEl.value = appState.docTitle;
       }
+      syncDocumentBrowserTitle();
       scheduleSave();
     });
 
