@@ -489,7 +489,40 @@
 
     /* Tab item styling */
     #left-sidebar {
+      position: relative;
+      border-top: 1px solid #DADCE0;     /* тонкая граница сверху, как справа */
       border-right: 1px solid #DADCE0;   /* тонкая граница между вкладками и листом */
+    }
+    #sidebar-resize-handle {
+      position: absolute;
+      top: 0;
+      right: -4px;
+      width: 9px;
+      height: 100%;
+      z-index: 45;
+      cursor: col-resize;
+      touch-action: none;
+    }
+    #sidebar-resize-handle::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 3px;
+      width: 3px;
+      height: 42px;
+      transform: translateY(-50%);
+      border-radius: 9999px;
+      background-color: transparent;
+      transition: background-color 0.15s ease;
+    }
+    #sidebar-resize-handle:hover::after,
+    #sidebar-resize-handle.is-resizing::after {
+      background-color: #9AA0A6;
+    }
+    body.resizing-sidebar,
+    body.resizing-sidebar * {
+      cursor: col-resize !important;
+      user-select: none !important;
     }
     .tab-row {
       display: flex;
@@ -501,7 +534,7 @@
       margin-right: 0;
       padding: 7px 12px;
       border-radius: 9999px;
-      font-size: 13.5px;
+      font-size: 15px;
       font-weight: 600;
       cursor: pointer;
       color: #444746;
@@ -538,7 +571,7 @@
     .tab-row-nested {
       margin-left: calc(18px * var(--tab-depth, 1));
       width: calc(100% - calc(18px * var(--tab-depth, 1)));
-      font-size: 12.5px;
+      font-size: 14px;
       padding-top: 5px;
       padding-bottom: 5px;
     }
@@ -548,7 +581,7 @@
       height: 22px;
     }
     .tab-row-nested .tab-icon-btn.material-symbols-outlined { font-size: 16px; }
-    .tab-row-nested .tab-title-label { font-size: 12.5px; }
+    .tab-row-nested .tab-title-label { font-size: 14px; }
     .tab-expand-btn {
       flex-shrink: 0;
       width: 20px;
@@ -971,7 +1004,8 @@
     </button>
 
     <!-- Left Sidebar (Document Tabs) -->
-    <aside id="left-sidebar" class="w-[300px] bg-[#F8F9FA] px-3 py-3 flex flex-col shrink-0 select-none">
+    <aside id="left-sidebar" class="w-[340px] bg-[#F8F9FA] px-3 py-3 flex flex-col shrink-0 select-none">
+      <div id="sidebar-resize-handle" title="Изменить ширину панели вкладок" aria-label="Изменить ширину панели вкладок"></div>
       <div class="flex items-center justify-between mb-3 px-1">
         <button id="toggle-sidebar-btn" onclick="toggleSidebar(false)" title="Свернуть панель вкладок" class="w-8 h-8 rounded-full hover:bg-[#E8EAED] flex items-center justify-center text-[#444746] cursor-pointer">
           <span class="material-symbols-outlined">arrow_back</span>
@@ -1409,6 +1443,7 @@
       avatarDataUrl: '',
       activeTabId: 'tab-1',
       showSidebar: true,
+      sidebarWidth: 340,
       statsPinned: false,
       statsScope: 'doc',
       pagedView: false,
@@ -1498,6 +1533,7 @@
       setupInteractiveImages();
       setupTableInteraction();
       setupTactileButtonFeedback();
+      setupSidebarResize();
       await loadDocumentFromUrlHash();
       runStartupIntroAnimation();
       // Кнопка "Вставка" не должна быть подсвечена при запуске
@@ -1576,6 +1612,7 @@
         currentDocId: savedState.currentDocId || appState.currentDocId || newDocumentId(),
         docTitle: savedState.docTitle || appState.docTitle || 'Документ без названия',
         activeTabId: savedState.activeTabId || appState.activeTabId || 'tab-1',
+        sidebarWidth: savedState.sidebarWidth || appState.sidebarWidth || 340,
         tabs: (savedTabs.length ? savedTabs : appState.tabs).map(normalizeRestoredTab)
       });
       if (!appState.tabs.length) {
@@ -1930,6 +1967,7 @@
         reopenBtn.classList.remove('hidden');
       }
 
+      applySidebarWidth(appState.sidebarWidth || 340, false);
       renderTabsList();
 
       const activeTab = getActiveTab();
@@ -3288,6 +3326,60 @@
       renderAll();
     }
 
+    let sidebarResizeActive = false;
+    let sidebarResizeStartX = 0;
+    let sidebarResizeStartWidth = 0;
+
+    function clampSidebarWidth(width) {
+      const minWidth = 220;
+      const maxWidth = Math.max(minWidth, Math.min(760, window.innerWidth - 360));
+      const numericWidth = Number(width);
+      const value = Number.isFinite(numericWidth) ? numericWidth : 340;
+      return Math.round(Math.max(minWidth, Math.min(maxWidth, value)));
+    }
+
+    function applySidebarWidth(width, shouldSave = false) {
+      const clampedWidth = clampSidebarWidth(width);
+      const sidebar = document.getElementById('left-sidebar');
+      if (sidebar) sidebar.style.width = `${clampedWidth}px`;
+      if (appState) appState.sidebarWidth = clampedWidth;
+      if (shouldSave) scheduleSave();
+      return clampedWidth;
+    }
+
+    function setupSidebarResize() {
+      const handle = document.getElementById('sidebar-resize-handle');
+      const sidebar = document.getElementById('left-sidebar');
+      if (!handle || !sidebar) return;
+
+      handle.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        sidebarResizeActive = true;
+        sidebarResizeStartX = e.clientX || 0;
+        sidebarResizeStartWidth = sidebar.getBoundingClientRect().width || clampSidebarWidth(appState.sidebarWidth);
+        handle.classList.add('is-resizing');
+        document.body.classList.add('resizing-sidebar');
+      });
+
+      document.addEventListener('mousemove', (e) => {
+        if (!sidebarResizeActive) return;
+        e.preventDefault();
+        applySidebarWidth(sidebarResizeStartWidth + ((e.clientX || 0) - sidebarResizeStartX), false);
+      });
+
+      document.addEventListener('mouseup', (e) => {
+        if (!sidebarResizeActive || e.button !== 0) return;
+        sidebarResizeActive = false;
+        handle.classList.remove('is-resizing');
+        document.body.classList.remove('resizing-sidebar');
+        applySidebarWidth(sidebar.getBoundingClientRect().width, true);
+        try { syncDrawingCanvasSizeAndLoad(getActiveTab()); applyLayerStacking(); } catch (err) {}
+        scheduleSave();
+      });
+    }
+
     function toggleSidebar(show) {
       appState.showSidebar = show;
       renderAll();   // renderAll -> scheduleSave
@@ -3331,6 +3423,7 @@
         avatarDataUrl: appState.avatarDataUrl || '',
         activeTabId: 'tab-1',
         showSidebar: appState.showSidebar,
+        sidebarWidth: appState.sidebarWidth || 340,
         statsPinned: appState.statsPinned,
         statsScope: appState.statsScope,
         pagedView: appState.pagedView,
@@ -5338,7 +5431,8 @@
       const input = document.createElement('input');
       input.type = 'text';
       input.value = tab.title;
-      input.className = 'bg-white text-[#1F1F1F] text-[13px] font-semibold px-1.5 py-0.5 rounded border border-[#0B57D0] outline-none w-full';
+      input.className = 'bg-white text-[#1F1F1F] text-[15px] font-semibold px-1.5 py-0.5 rounded border border-[#0B57D0] outline-none w-full';
+      try { input.style.fontSize = window.getComputedStyle(row).fontSize; } catch (err) {}   // такой же размер, как у обычной / вложенной вкладки
       label.replaceWith(input);
       input.focus();
       input.select();
