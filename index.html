@@ -4877,6 +4877,16 @@
     let draggedTabId = null;
     let tabDragScrollRaf = null;
     let tabDragScrollSpeed = 0;
+    let tabDragMoved = false;
+    let tabDragStartX = 0;
+    let tabDragStartY = 0;
+    let tabDragPointerX = 0;
+    let tabDragPointerY = 0;
+    let suppressTabClick = false;
+
+    function clearTabDragOverOnly() {
+      document.querySelectorAll('.tab-row.drag-over, .tab-drop-zone.drag-over').forEach(el => el.classList.remove('drag-over'));
+    }
 
     function stopTabDragAutoScroll() {
       tabDragScrollSpeed = 0;
@@ -4940,6 +4950,7 @@
 
       e.preventDefault();
       container.scrollTop += delta;   // отрицательный deltaY = прокрутка вверх; положительный = вниз
+      if (draggedTabId) updateCustomTabDragTarget(tabDragPointerX, tabDragPointerY);   // что оказалось под указателем после scroll
     }
 
     function handleDocumentTabWheel(e) {
@@ -4952,6 +4963,107 @@
       scrollTabsListByWheel(e, container);
     }
     document.addEventListener('wheel', handleDocumentTabWheel, { passive: false });
+
+    function updateCustomTabDragTarget(clientX, clientY) {
+      clearTabDragOverOnly();
+      const container = document.getElementById('tabs-list-container');
+      if (!container || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return;
+
+      let target = null;
+      try { target = document.elementFromPoint(clientX, clientY); } catch (err) {}
+      if (!target || !container.contains(target)) return;
+
+      const zone = target.closest ? target.closest('.tab-drop-zone') : null;
+      if (zone && container.contains(zone)) { zone.classList.add('drag-over'); return; }
+
+      const row = target.closest ? target.closest('.tab-row') : null;
+      if (row && container.contains(row) && row.dataset.tabId && row.dataset.tabId !== draggedTabId) {
+        row.classList.add('drag-over');
+      }
+    }
+
+    function handleTabPointerDrop(sourceId, clientX, clientY, fallbackTarget = null) {
+      if (!sourceId || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
+      const container = document.getElementById('tabs-list-container');
+      let target = null;
+      try { target = document.elementFromPoint(clientX, clientY); } catch (err) {}
+      if (!target) target = fallbackTarget;
+      if (!target || !container || !container.contains(target)) return false;
+
+      const zone = target.closest ? target.closest('.tab-drop-zone') : null;
+      if (zone && container.contains(zone)) {
+        const parentId = zone.dataset.parentId || null;
+        const rawInsertionIndex = Number(zone.dataset.insertionIndex);
+        const insertionIndex = Number.isFinite(rawInsertionIndex) ? rawInsertionIndex : 0;
+        return moveTabToParentIndex(sourceId, parentId, insertionIndex);
+      }
+
+      const row = target.closest ? target.closest('.tab-row') : null;
+      if (row && container.contains(row)) {
+        const targetId = row.dataset.tabId || '';
+        if (targetId && targetId !== sourceId) return moveTabInto(sourceId, targetId);
+      }
+      return false;
+    }
+
+    function handleTabPointerMouseDown(e) {
+      if (e.button !== 0) return;
+      const eventTarget = e.target && e.target.nodeType === 1 ? e.target : e.target?.parentElement;
+      if (!eventTarget || !eventTarget.closest) return;
+      const row = eventTarget.closest('.tab-row');
+      const container = document.getElementById('tabs-list-container');
+      if (!row || !container || !container.contains(row)) return;
+      if (eventTarget.closest('input, button, select, textarea')) return;   // rename / expand / delete / emoji buttons not drag source
+      const tabId = row.dataset.tabId || '';
+      if (!tabId) return;
+
+      clearTabDragState();
+      draggedTabId = tabId;
+      tabDragMoved = false;
+      suppressTabClick = false;
+      tabDragStartX = e.clientX || 0;
+      tabDragStartY = e.clientY || 0;
+      tabDragPointerX = e.clientX || 0;
+      tabDragPointerY = e.clientY || 0;
+      row.classList.add('is-dragging');
+      // Не preventDefault: сохранить обычный click и double-click rename; scrolling начнётся только после movement/drag.
+    }
+
+    function handleTabPointerMouseMove(e) {
+      if (!draggedTabId) return;
+      tabDragPointerX = e.clientX || 0;
+      tabDragPointerY = e.clientY || 0;
+      if (e.buttons !== undefined && !(e.buttons & 1)) return;
+
+      const distance = Math.hypot(tabDragPointerX - tabDragStartX, tabDragPointerY - tabDragStartY);
+      if (distance > 4) {
+        if (!tabDragMoved) e.preventDefault();
+        tabDragMoved = true;
+        suppressTabClick = true;
+        e.preventDefault();   // не выделять текст / не запускать native selection во время custom drag
+      }
+      updateTabDragAutoScroll(tabDragPointerY);   // дополнительный scrolling у краёв; wheel работает всегда
+      updateCustomTabDragTarget(tabDragPointerX, tabDragPointerY);
+    }
+
+    function handleTabPointerMouseUp(e) {
+      if (!draggedTabId || e.button !== 0) return;
+      const sourceId = draggedTabId;
+      tabDragPointerX = e.clientX || 0;
+      tabDragPointerY = e.clientY || 0;
+      const fallbackTarget = e.target || null;
+
+      if (tabDragMoved) {
+        e.preventDefault();
+        suppressTabClick = true;
+      }
+      handleTabPointerDrop(sourceId, tabDragPointerX, tabDragPointerY, fallbackTarget);
+      clearTabDragState();
+    }
+
+    document.addEventListener('mousedown', handleTabPointerMouseDown, { passive: false });
+    document.addEventListener('mousemove', handleTabPointerMouseMove, { passive: false });
+    document.addEventListener('mouseup', handleTabPointerMouseUp, { passive: false });
 
     function clearTabDragState() {
       draggedTabId = null;
@@ -5115,7 +5227,7 @@
       row.dataset.tabId = tab.id;
       row.dataset.depth = String(depth);
       row.style.setProperty('--tab-depth', String(depth));
-      row.draggable = true;
+      row.draggable = false;   // custom mouse drag-and-drop + wheel scrolling во время перетаскивания
       row.tabIndex = 0;   // выбор вкладки с клавиатуры; Delete удаляет сфокусированную вкладку
 
       const expandBtn = hasChildren ? `
@@ -5145,41 +5257,18 @@
 
       const renameBtn = row.querySelector('.tab-rename-btn');
 
-      row.ondragstart = (e) => {
-        const target = e.target;
-        if (target && target.closest && target.closest('input, button')) {
-          e.preventDefault();   // не начинать перетаскивание из кнопок и inline-переименования
+      // Drop по самой вкладке = вложить внутрь; между вкладками отдельные .tab-drop-zone.
+      // Custom mousedown/mousemove/mouseup + document.wheel реализованы на document; native drag отключён,
+      // чтобы браузер не блокировал прокрутку колесиком во время перетаскивания.
+      row.onclick = (e) => {
+        if (suppressTabClick) {
+          suppressTabClick = false;
+          e.preventDefault();
+          e.stopPropagation();
           return;
         }
-        draggedTabId = tab.id;
-        row.classList.add('is-dragging');
-        if (e.dataTransfer) {
-          e.dataTransfer.effectAllowed = 'move';
-          try { e.dataTransfer.setData('text/plain', tab.id); } catch (err) {}
-        }
+        switchTab(tab.id);
       };
-
-      // Drop по самой вкладке = вложить внутрь; между вкладками отдельные drop-zones.
-      row.ondragover = (e) => {
-        e.preventDefault();   // разрешить drop
-        if (draggedTabId && draggedTabId !== tab.id) {
-          row.classList.add('drag-over');
-          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-        }
-        updateTabDragAutoScroll(e.clientY);   // прокрутка вверх / вниз у краёв всего списка
-      };
-      row.ondragleave = (e) => {
-        if (!e.relatedTarget || !row.contains(e.relatedTarget)) row.classList.remove('drag-over');
-      };
-      row.ondrop = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        row.classList.remove('drag-over');
-        moveTabInto(getTabDragSourceId(e), tab.id);
-        clearTabDragState();
-      };
-      row.ondragend = () => clearTabDragState();
-      row.onclick = () => switchTab(tab.id);
 
       const expandToggleBtn = row.querySelector('.tab-expand-btn');
       if (expandToggleBtn) {
