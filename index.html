@@ -4939,31 +4939,6 @@
       setTabDragScrollSpeed(speed);
     }
 
-    function scrollTabsListByWheel(e, container) {
-      let delta = e.deltaY || 0;
-      // Если устройство передаёт только горизонтальный wheel / tilt, используем его для прокрутки списка.
-      if (!delta && e.deltaX) delta = e.deltaX;
-      if (!delta) return;
-
-      if (e.deltaMode === 1) delta *= 24;          // DOM_DELTA_LINE
-      else if (e.deltaMode === 2) delta *= container.clientHeight || 1;   // DOM_DELTA_PAGE
-
-      e.preventDefault();
-      container.scrollTop += delta;   // отрицательный deltaY = прокрутка вверх; положительный = вниз
-      if (draggedTabId) updateCustomTabDragTarget(tabDragPointerX, tabDragPointerY);   // что оказалось под указателем после scroll
-    }
-
-    function handleDocumentTabWheel(e) {
-      if (e.defaultPrevented) return;   // уже прокручено container.onwheel; не скроллить дважды
-      const container = document.getElementById('tabs-list-container');
-      if (!container) return;
-      const target = e.target;
-      const targetInsideTabs = target && container.contains(target);
-      if (!draggedTabId && !targetInsideTabs) return;   // обычный wheel только над панелью; во время drag работает везде
-      scrollTabsListByWheel(e, container);
-    }
-    document.addEventListener('wheel', handleDocumentTabWheel, { passive: false });
-
     function updateCustomTabDragTarget(clientX, clientY) {
       clearTabDragOverOnly();
       const container = document.getElementById('tabs-list-container');
@@ -5325,8 +5300,11 @@
       const preservedScrollTop = container.scrollTop || 0;   // innerHTML='' иначе может временно сбросить scrollTop
       container.innerHTML = '';
 
-      // Колесико прокручивает весь список вкладок, в том числе при наведении / удержании любой вкладки и во время drag.
-      container.onwheel = (e) => scrollTabsListByWheel(e, container);
+      // Прокрутка колесиком отдана браузеру (как в Google Docs): нативный scroll-experience без JS-задержки.
+      // During drag обновляем drop target по мере нативной прокрутки.
+      container.onscroll = () => {
+        if (draggedTabId) updateCustomTabDragTarget(tabDragPointerX, tabDragPointerY);
+      };
       container.ondragover = (e) => {
         e.preventDefault();   // разрешить drop в пустом месте + auto-scroll
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
