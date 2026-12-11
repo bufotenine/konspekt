@@ -370,6 +370,14 @@
     #document-sheet img:active {
       cursor: grabbing;
     }
+    /* Изображения, вставленные из Google Docs, остаются в исходном потоке / позиции. */
+    #document-sheet img.gd-pasted-image {
+      display: inline-block;
+      vertical-align: baseline;
+      max-width: none;
+      border-radius: 0;
+      margin: 0;
+    }
     #document-sheet img.selected-doc-img {
       box-shadow: 0 0 0 2px #0B57D0;
     }
@@ -452,16 +460,22 @@
       background: #0842A0;
     }
 
+    /* Верхняя панель перекрывает контекстное меню при прокрутке, как в Google Docs */
+    #top-chrome {
+      position: relative;
+      z-index: 60;
+    }
+
     /* Custom Right-Click Context Menu */
     #editor-context-menu {
-      position: fixed;
+      position: absolute;
       background: #FFFFFF;
       border: 1px solid #E1E5EA;
       border-radius: 12px;
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.08);
       padding: 5px;
       min-width: 185px;
-      z-index: 100;
+      z-index: 35;   /* выше листа, но ниже header / sidebar */
     }
 
     /* Special Characters Dialog */
@@ -528,6 +542,7 @@
     /* Tab item styling */
     #left-sidebar {
       position: relative;
+      z-index: 45;   /* выше контекстного меню, как верхняя панель */
       border-top: 1px solid #DADCE0;     /* тонкая граница сверху, как справа */
       border-right: 1px solid #DADCE0;   /* тонкая граница между вкладками и листом */
     }
@@ -1518,6 +1533,8 @@
     let currentFontSizePt = 11;
     let isApplyingFontSize = false;
     let lastContextCoords = { x: 120, y: 120 };
+    let contextMenuAnchor = null;   // координаты Points в контенте #editor-scroll-area
+    let contextMenuRaf = null;
     let selectedImgEl = null;
     let selectedShapeOp = null;
     let shapeHitCanvas = null;
@@ -2087,7 +2104,43 @@
     function hideEditorContextMenu() {
       const ctxMenu = document.getElementById('editor-context-menu');
       if (ctxMenu) ctxMenu.classList.add('hidden');
+      if (contextMenuRaf !== null) cancelAnimationFrame(contextMenuRaf);
+      contextMenuRaf = null;
+      contextMenuAnchor = null;
     }
+
+    // Меню привязано к месту в документе: при прокрутке оно едет вместе с листом.
+    function positionEditorContextMenu() {
+      const ctxMenu = document.getElementById('editor-context-menu');
+      if (!ctxMenu || ctxMenu.classList.contains('hidden') || !contextMenuAnchor) return;
+      const scrollArea = document.getElementById('editor-scroll-area');
+      const rect = scrollArea ? scrollArea.getBoundingClientRect() : { left: 0, top: 0 };
+      const left = rect.left + contextMenuAnchor.x - (scrollArea ? scrollArea.scrollLeft : 0);
+      const top = rect.top + contextMenuAnchor.y - (scrollArea ? scrollArea.scrollTop : 0);
+      // Без clamp: меню должно свободно уходить под верхнюю панель и за границы окна.
+      ctxMenu.style.left = `${left}px`;
+      ctxMenu.style.top = `${top}px`;
+    }
+
+    function startContextMenuPositionLoop() {
+      if (contextMenuRaf !== null) return;
+      const tick = () => {
+        const ctxMenu = document.getElementById('editor-context-menu');
+        if (!ctxMenu || ctxMenu.classList.contains('hidden')) {
+          contextMenuRaf = null;
+          return;
+        }
+        positionEditorContextMenu();
+        contextMenuRaf = requestAnimationFrame(tick);
+      };
+      contextMenuRaf = requestAnimationFrame(tick);
+    }
+
+    const editorScrollAreaForContextMenu = document.getElementById('editor-scroll-area');
+    if (editorScrollAreaForContextMenu) {
+      editorScrollAreaForContextMenu.addEventListener('scroll', positionEditorContextMenu, { passive: true });
+    }
+    window.addEventListener('resize', positionEditorContextMenu);
 
     function deleteImageElement(img) {
       if (!img) return;
@@ -2812,10 +2865,16 @@
         }
 
         const ctxMenu = document.getElementById('editor-context-menu');
-        lastContextCoords = { x: e.clientX, y: e.clientY };
-        ctxMenu.style.left = `${Math.min(window.innerWidth - 200, e.clientX)}px`;
-        ctxMenu.style.top = `${Math.min(window.innerHeight - 170, e.clientY)}px`;
+        lastContextCoords = { x: e.clientX, y: e.clientY };   // координаты экрана для вставки изображения
+        const contextScrollArea = document.getElementById('editor-scroll-area');
+        const contextRect = contextScrollArea ? contextScrollArea.getBoundingClientRect() : { left: 0, top: 0 };
+        contextMenuAnchor = {
+          x: e.clientX - contextRect.left + (contextScrollArea ? contextScrollArea.scrollLeft : 0),
+          y: e.clientY - contextRect.top + (contextScrollArea ? contextScrollArea.scrollTop : 0)
+        };
         ctxMenu.classList.remove('hidden');
+        positionEditorContextMenu();
+        startContextMenuPositionLoop();
       });
 
       document.addEventListener('click', () => {
@@ -4078,6 +4137,7 @@
           e.preventDefault();
           const sel = window.getSelection();
           if (sel && !sel.isCollapsed && sel.toString().trim().length > 0 && editorEl.contains(sel.anchorNode)) {
+            saveCurrentSelection();   // зафиксировать выделение до открытия окна, otherwise modal focus сбросит его
             openInsertLinkModal();
           }
         }
@@ -6256,12 +6316,29 @@
         if (el.id && el.id.startsWith('docs-internal-guid')) el.removeAttribute('id');
 
         if (el.tagName === 'IMG') {
-          // Сохраняем исходный src, размер и position из Google Docs без переопределения.
-          // Глобальное CSS-правило img { max-width:100%; height:auto } не должно сжимать картинку.
+          // Класс отключает наше display:block / скругления / отступы только для вставленных картинок.
+          el.classList.add('gd-pasted-image');
+
+          // Google Docs иногда задаёт размер атрибутами, а не inline-style.
+          // Переносим их в style, иначе глобальное img { height:auto } меняет высоту.
+          if (!el.style.width && el.getAttribute('width')) {
+            const widthAttr = el.getAttribute('width').trim();
+            el.style.width = /^\d+(?:\.\d+)?$/.test(widthAttr) ? `${widthAttr}px` : widthAttr;
+          }
+          if (!el.style.height && el.getAttribute('height')) {
+            const heightAttr = el.getAttribute('height').trim();
+            el.style.height = /^\d+(?:\.\d+)?$/.test(heightAttr) ? `${heightAttr}px` : heightAttr;
+          }
+
           const styleAttr = el.getAttribute('style') || '';
           if (!/\bmax-width\s*:/i.test(styleAttr)) el.style.maxWidth = 'none';
-          if (!/\bborder-radius\s*:/i.test(styleAttr)) el.style.borderRadius = '0';
-          if (!/\bmargin\s*:/i.test(styleAttr)) el.style.margin = '0';
+
+          // Не затираем частичные margin-* / border-*-radius, если Google Docs их задал.
+          const hasMargin = ['margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft'].some(prop => !!el.style[prop]);
+          if (!hasMargin) el.style.margin = '0';
+          const hasRadius = ['borderRadius', 'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius'].some(prop => !!el.style[prop]);
+          if (!hasRadius) el.style.borderRadius = '0';
+
           el.removeAttribute('border');
         }
       });
