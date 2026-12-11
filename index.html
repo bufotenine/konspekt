@@ -1082,10 +1082,9 @@
             <span class="tab-title-label truncate">Без названия</span>
           </div>
           <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-            <button type="button" class="tab-rename-btn w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer" title="Переименовать">
-              <span class="material-symbols-outlined text-[15px]">edit</span>
+            <button type="button" class="tab-more-btn w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer" title="Действия с вкладкой">
+              <span class="material-symbols-outlined text-[15px]">more_vert</span>
             </button>
-            
           </div>
         </div></div>
     </aside>
@@ -1136,6 +1135,18 @@
       <input id="shape-fill-checkbox" type="checkbox" class="accent-[#0B57D0] w-3.5 h-3.5 cursor-pointer">
       <span>Заливка фигуры</span>
     </label>
+  </div>
+
+  <div id="tab-action-menu" class="hidden fixed bg-white border border-[#E1E5EA] rounded-xl shadow-xl z-[120] py-1 w-56" onclick="event.stopPropagation()">
+    <div id="tab-action-rename" class="dropdown-option rounded-lg">
+      <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[18px]">edit</span>Переименовать</span>
+    </div>
+    <div id="tab-action-copy-link" class="dropdown-option rounded-lg">
+      <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[18px]">link</span>Скопировать ссылку</span>
+    </div>
+    <div id="tab-action-delete" class="dropdown-option rounded-lg text-[#D93025]">
+      <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[18px]">delete</span>Удалить вкладку</span>
+    </div>
   </div>
 
   <div id="tab-emoji-popover" class="hidden fixed bg-white border border-[#E1E5EA] rounded-2xl shadow-xl z-50 w-[344px] overflow-hidden" onclick="event.stopPropagation()">
@@ -1252,6 +1263,9 @@
     </div>
     <div id="ctx-layer-down-option" class="dropdown-option rounded-lg" onmousedown="event.preventDefault()" onclick="handleContextAction('layer-down')">
       <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[18px]">arrow_downward</span>Слой ниже</span>
+    </div>
+    <div id="ctx-remove-link-option" class="dropdown-option rounded-lg text-[#D93025] hidden" onmousedown="event.preventDefault()" onclick="handleContextAction('remove-link')">
+      <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[18px]">link_off</span>Удалить ссылку</span>
     </div>
   </div>
 
@@ -1542,6 +1556,7 @@
     let contextTargetShapeOp = null;
     let contextTargetTable = null;
     let contextTargetTextRange = null;
+    let contextTargetLink = null;
     let copiedImageData = null;
     let isInteractingWithImage = false;
     // История перемещений изображений для отмены/повтора (Ctrl+Z / Ctrl+Y)
@@ -1553,6 +1568,7 @@
     let pendingPasswordStep = 'create';
     let pendingPasswordTemp = '';
     let pendingOpenDocId = null;
+    let pendingOpenTabId = null;
 
     // Drawing state
     let editorMode = 'text'; // 'text' | 'draw'
@@ -1908,19 +1924,33 @@
       if (persistenceReady) { try { await saveAllState(); } catch (err) {} }
     }
 
+    window.addEventListener('hashchange', () => {
+      if (persistenceReady) loadDocumentFromUrlHash().catch(() => {});
+    });
     window.addEventListener('pagehide', () => { flushPersistence(); });
     window.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flushPersistence();
     });
 
-    // Документ всегда получает уникальный постоянный URL; содержимое не встраивается в ссылку
-    function documentUrlFor(id) {
-      const baseUrl = window.location.href.split('#')[0].split('?')[0];
-      return `${baseUrl}#doc=${encodeURIComponent(id || appState.currentDocId)}`;
+    // Уникальная ссылка документа + необязательная уникальная ссылка вкладки после неё.
+    function tabHashSuffix(tabId) {
+      const id = tabId || appState.activeTabId;
+      if (!id || !findTab(id)) return '';
+      return `&tab=${encodeURIComponent(id)}`;
     }
 
-    function updateDocumentAddressBar(id) {
-      try { history.replaceState(null, '', `#doc=${encodeURIComponent(id || appState.currentDocId)}`); } catch (err) {}
+    function documentHashFor(id, tabId) {
+      const docId = id || appState.currentDocId;
+      return `#doc=${encodeURIComponent(docId)}${tabHashSuffix(tabId)}`;
+    }
+
+    function documentUrlFor(id, tabId) {
+      const baseUrl = window.location.href.split('#')[0].split('?')[0];
+      return `${baseUrl}${documentHashFor(id, tabId)}`;
+    }
+
+    function updateDocumentAddressBar(id, tabId) {
+      try { history.replaceState(null, '', documentHashFor(id, tabId)); } catch (err) {}
     }
 
     function getActiveTab() {
@@ -2642,6 +2672,21 @@
       const targetImg = contextTargetImgEl || selectedImgEl;
       hideEditorContextMenu();
 
+      if (action === 'remove-link') {
+        const link = contextTargetLink;
+        contextTargetLink = null;
+        if (!link || !link.parentNode) return;
+        const parent = link.parentNode;
+        while (link.firstChild) parent.insertBefore(link.firstChild, link);
+        link.remove();
+        savedSelectionRange = null;
+        savedSelectedText = '';
+        applyLayerStacking();
+        syncCurrentTabContent();
+        updateStatisticsDisplay();
+        return;
+      }
+
       if (action === 'delete-img') {
         if (contextTargetShapeOp) {
           deleteSelectedShapeOp();
@@ -2765,6 +2810,23 @@
         });
       }
 
+      function getExactlySelectedLink(sel) {
+        if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !sel.toString().trim()) return null;
+        const range = sel.getRangeAt(0);
+        const closestAnchor = node => {
+          const el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
+          return el && el.closest ? el.closest('a') : null;
+        };
+        const link = closestAnchor(sel.anchorNode);
+        if (!link || !editorEl.contains(link)) return null;
+        if (closestAnchor(sel.focusNode) !== link) return null;
+
+        const startsInLink = range.startContainer === link || link.contains(range.startContainer);
+        const endsInLink = range.endContainer === link || link.contains(range.endContainer);
+        const textMatches = range.toString() === link.textContent;
+        return startsInLink && endsInLink && textMatches ? link : null;
+      }
+
       editorEl.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -2774,6 +2836,7 @@
         contextTargetShapeOp = null;
         contextTargetTable = null;
         contextTargetTextRange = null;
+        contextTargetLink = null;
 
         const clickedImg = e.target && e.target.tagName === 'IMG' ? e.target : null;
         const clickedTable = (e.target && e.target.closest) ? e.target.closest('#document-sheet table') : null;
@@ -2805,7 +2868,11 @@
         if (hasSelectedText) {
           saveCurrentSelection();
           contextTargetTextRange = sel.getRangeAt(0).cloneRange();
+          contextTargetLink = getExactlySelectedLink(sel);
         }
+
+        const removeLinkOpt = document.getElementById('ctx-remove-link-option');
+        if (removeLinkOpt) removeLinkOpt.classList.toggle('hidden', !contextTargetLink);
 
         // Кнопки удаления и слоёв
         const deleteImgOpt = document.getElementById('ctx-delete-img-option');
@@ -2898,6 +2965,7 @@
       document.getElementById('stats-submenu')?.classList.remove('show');
       document.getElementById('table-picker-menu')?.classList.add('hidden');
       document.getElementById('symbols-menu')?.classList.add('hidden');
+      document.getElementById('tab-action-menu')?.classList.add('hidden');
     }
 
     function showStatsSubmenu() {
@@ -3851,10 +3919,14 @@
         loaded.password = sourceDoc.password || loaded.password || '';
         appState = loaded;
         drawUndoStack = [];
+        if (pendingOpenTabId) {
+          applyActiveTabFromHash(pendingOpenTabId);
+          pendingOpenTabId = null;
+        }
         pendingOpenDocId = null;
         closeAllModals();
         renderAll();
-        updateDocumentAddressBar(doc.id);
+        updateDocumentAddressBar(doc.id, appState.activeTabId);
         scheduleSave();
       }
     }
@@ -3926,16 +3998,25 @@
       editorEl?.focus();
     }
 
+    function applyActiveTabFromHash(tabId) {
+      if (!tabId) return false;
+      const tab = findTab(tabId);
+      if (!tab) return false;
+      appState.activeTabId = tab.id;
+      return true;
+    }
+
     async function loadDocumentFromUrlHash() {
       const hash = window.location.hash || '';
       if (!hash.startsWith('#doc=')) {
-        // На обычном запуске тоже даём текущему документу постоянный уникальный адрес
-        updateDocumentAddressBar(appState.currentDocId);
+        // На обычном запуске тоже даём текущему документу и вкладке постоянный адрес
+        updateDocumentAddressBar(appState.currentDocId, appState.activeTabId);
         return;
       }
       try {
         const params = new URLSearchParams(hash.slice(1));
         const id = params.get('doc') || '';
+        const tabId = params.get('tab') || '';
         const rawEncoded = params.get('data');
         if (!id && !rawEncoded) return;
 
@@ -3952,17 +4033,20 @@
             appState.docTitle = parsed.t || 'Документ без названия';
             appState.tabs = parsed.tabs.map((tab, idx) => normalizeRestoredTab(tab, idx));
             appState.activeTabId = appState.tabs[0].id;
+            applyActiveTabFromHash(tabId);
             renderAll();
             scheduleSave();
-            updateDocumentAddressBar(docId);   // старая ссылка превращается в короткую #doc=<id>
+            updateDocumentAddressBar(docId, appState.activeTabId);
             return;
           }
         }
 
-        // Новый формат: #doc=<unique-id>, документ восстанавливается из постоянного хранилища устройства
+        // Новый формат: #doc=<unique-id>&tab=<unique-tab-id>
         if (!id) return;
         if (appState.currentDocId === id) {
+          applyActiveTabFromHash(tabId);
           renderAll();
+          updateDocumentAddressBar(id, appState.activeTabId);
           return;
         }
         const doc = documentsLibrary.find(d => d.id === id);
@@ -3973,6 +4057,7 @@
 
         if (doc.password) {
           pendingOpenDocId = doc.id;
+          pendingOpenTabId = tabId;
           pendingPasswordStep = 'unlock';
           document.getElementById('password-modal-title').textContent = 'Введите пароль';
           document.getElementById('password-modal-desc').textContent = `Документ «${doc.title}» защищён паролем.`;
@@ -3989,20 +4074,21 @@
         loaded.password = doc.password || loaded.password || '';
         appState = loaded;
         drawUndoStack = [];
+        applyActiveTabFromHash(tabId);
         renderAll();
-        updateDocumentAddressBar(doc.id);
+        updateDocumentAddressBar(doc.id, appState.activeTabId);
       } catch (e) {}
     }
 
     function buildShareableDocumentUrl() {
       syncCurrentTabContent();
       if (!appState.currentDocId) appState.currentDocId = newDocumentId();
-      return documentUrlFor(appState.currentDocId);
+      return documentUrlFor(appState.currentDocId, appState.activeTabId);
     }
 
     function openShareModal() {
       const shareUrl = buildShareableDocumentUrl();
-      try { updateDocumentAddressBar(appState.currentDocId); } catch (e) {}
+      try { updateDocumentAddressBar(appState.currentDocId, appState.activeTabId); } catch (e) {}
       document.getElementById('share-link-field').value = shareUrl;
       const copyBtn = document.getElementById('copy-share-btn');
       if (copyBtn) copyBtn.textContent = 'Копировать';
@@ -4988,6 +5074,7 @@
     const TAB_EMOJI_CATEGORIES = [{"id":"smileys","name":"Смайлики и эмоции","icon":"emoji_emotions","emojis":["😀","😃","😄","😁","😆","😅","🤣","😂","🙂","🙃","🫠","😉","😊","😇","🥰","😍","🤩","😘","😗","☺️","😚","😙","🥲","😋","😛","😜","🤪","😝","🤑","🤗","🤭","🫢","🫣","🤫","🤔","🫡","🤐","🤨","😐️","😑","😶","🫥","😶‍🌫️","😏","😒","🙄","😬","😮‍💨","🤥","🫨","🙂‍↔️","🙂‍↕️","😌","😔","😪","🤤","😴","🫩","😷","🤒","🤕","🤢","🤮","🤧","🥵","🥶","🥴","😵","😵‍💫","🤯","🤠","🥳","🥸","😎","🤓","🧐","😕","🫤","😟","🙁","☹️","😮","😯","😲","😳","🥺","🥹","😦","😧","😨","😰","😥","😢","😭","😱","😖","😣","😞","😓","😩","😫","🥱","😤","😡","😠","🤬","😈","👿","💀","☠️","💩","🤡","👹","👺","👻","👽️","👾","🤖","😺","😸","😹","😻","😼","😽","🙀","😿","😾","🙈","🙉","🙊","💌","💘","💝","💖","💗","💓","💞","💕","💟","❣️","💔","❤️‍🔥","❤️‍🩹","❤️","🩷","🧡","💛","💚","💙","🩵","💜","🤎","🖤","🩶","🤍","💋","💯","💢","💥","💫","💦","💨","🕳️","💬","👁️‍🗨️","🗨️","🗯️","💭","💤"]},{"id":"people","name":"Люди и жесты","icon":"emoji_people","emojis":["👋","🤚","🖐️","✋️","🖖","🫱","🫲","🫳","🫴","🫷","🫸","👌","🤌","🤏","✌️","🤞","🫰","🤟","🤘","🤙","👈️","👉️","👆️","🖕","👇️","☝️","🫵","👍️","👎️","✊️","👊","🤛","🤜","👏","🙌","🫶","👐","🤲","🤝","🙏","✍️","💅","🤳","💪","🦾","🦿","🦵","🦶","👂️","🦻","👃","🧠","🫀","🫁","🦷","🦴","👀","👁️","👅","👄","🫦","👶","🧒","👦","👧","🧑","👱","👨","🧔","🧔‍♂️","🧔‍♀️","👨‍🦰","👨‍🦱","👨‍🦳","👨‍🦲","👩","👩‍🦰","🧑‍🦰","👩‍🦱","🧑‍🦱","👩‍🦳","🧑‍🦳","👩‍🦲","🧑‍🦲","👱‍♀️","👱‍♂️","🧓","👴","👵","🙍","🙍‍♂️","🙍‍♀️","🙎","🙎‍♂️","🙎‍♀️","🙅","🙅‍♂️","🙅‍♀️","🙆","🙆‍♂️","🙆‍♀️","💁","💁‍♂️","💁‍♀️","🙋","🙋‍♂️","🙋‍♀️","🧏","🧏‍♂️","🧏‍♀️","🙇","🙇‍♂️","🙇‍♀️","🤦","🤦‍♂️","🤦‍♀️","🤷","🤷‍♂️","🤷‍♀️","🧑‍⚕️","👨‍⚕️","👩‍⚕️","🧑‍🎓","👨‍🎓","👩‍🎓","🧑‍🏫","👨‍🏫","👩‍🏫","🧑‍⚖️","👨‍⚖️","👩‍⚖️","🧑‍🌾","👨‍🌾","👩‍🌾","🧑‍🍳","👨‍🍳","👩‍🍳","🧑‍🔧","👨‍🔧","👩‍🔧","🧑‍🏭","👨‍🏭","👩‍🏭","🧑‍💼","👨‍💼","👩‍💼","🧑‍🔬","👨‍🔬","👩‍🔬","🧑‍💻","👨‍💻","👩‍💻","🧑‍🎤","👨‍🎤","👩‍🎤","🧑‍🎨","👨‍🎨","👩‍🎨","🧑‍✈️","👨‍✈️","👩‍✈️","🧑‍🚀","👨‍🚀","👩‍🚀","🧑‍🚒","👨‍🚒","👩‍🚒","👮","👮‍♂️","👮‍♀️","🕵️","🕵️‍♂️","🕵️‍♀️","💂","💂‍♂️","💂‍♀️","🥷","👷","👷‍♂️","👷‍♀️","🫅","🤴","👸","👳","👳‍♂️","👳‍♀️","👲","🧕","🤵","🤵‍♂️","🤵‍♀️","👰","👰‍♂️","👰‍♀️","🤰","🫃","🫄","🤱","👩‍🍼","👨‍🍼","🧑‍🍼","👼","🎅","🤶","🧑‍🎄","🦸","🦸‍♂️","🦸‍♀️","🦹","🦹‍♂️","🦹‍♀️","🧙","🧙‍♂️","🧙‍♀️","🧚","🧚‍♂️","🧚‍♀️","🧛","🧛‍♂️","🧛‍♀️","🧜","🧜‍♂️","🧜‍♀️","🧝","🧝‍♂️","🧝‍♀️","🧞","🧞‍♂️","🧞‍♀️","🧟","🧟‍♂️","🧟‍♀️","🧌","💆","💆‍♂️","💆‍♀️","💇","💇‍♂️","💇‍♀️","🚶","🚶‍♂️","🚶‍♀️","🚶‍➡️","🚶‍♀️‍➡️","🚶‍♂️‍➡️","🧍","🧍‍♂️","🧍‍♀️","🧎","🧎‍♂️","🧎‍♀️","🧎‍➡️","🧎‍♀️‍➡️","🧎‍♂️‍➡️","🧑‍🦯","🧑‍🦯‍➡️","👨‍🦯","👨‍🦯‍➡️","👩‍🦯","👩‍🦯‍➡️","🧑‍🦼","🧑‍🦼‍➡️","👨‍🦼","👨‍🦼‍➡️","👩‍🦼","👩‍🦼‍➡️","🧑‍🦽","🧑‍🦽‍➡️","👨‍🦽","👨‍🦽‍➡️","👩‍🦽","👩‍🦽‍➡️","🏃","🏃‍♂️","🏃‍♀️","🏃‍➡️","🏃‍♀️‍➡️","🏃‍♂️‍➡️","💃","🕺","🕴️","👯","👯‍♂️","👯‍♀️","🧖","🧖‍♂️","🧖‍♀️","🧗","🧗‍♂️","🧗‍♀️","🤺","🏇","⛷️","🏂️","🏌️","🏌️‍♂️","🏌️‍♀️","🏄️","🏄‍♂️","🏄‍♀️","🚣","🚣‍♂️","🚣‍♀️","🏊️","🏊‍♂️","🏊‍♀️","⛹️","⛹️‍♂️","⛹️‍♀️","🏋️","🏋️‍♂️","🏋️‍♀️","🚴","🚴‍♂️","🚴‍♀️","🚵","🚵‍♂️","🚵‍♀️","🤸","🤸‍♂️","🤸‍♀️","🤼","🤼‍♂️","🤼‍♀️","🤽","🤽‍♂️","🤽‍♀️","🤾","🤾‍♂️","🤾‍♀️","🤹","🤹‍♂️","🤹‍♀️","🧘","🧘‍♂️","🧘‍♀️","🛀","🛌","🧑‍🤝‍🧑","👭","👫","👬","💏","👩‍❤️‍💋‍👨","👨‍❤️‍💋‍👨","👩‍❤️‍💋‍👩","💑","👩‍❤️‍👨","👨‍❤️‍👨","👩‍❤️‍👩","👨‍👩‍👦","👨‍👩‍👧","👨‍👩‍👧‍👦","👨‍👩‍👦‍👦","👨‍👩‍👧‍👧","👨‍👨‍👦","👨‍👨‍👧","👨‍👨‍👧‍👦","👨‍👨‍👦‍👦","👨‍👨‍👧‍👧","👩‍👩‍👦","👩‍👩‍👧","👩‍👩‍👧‍👦","👩‍👩‍👦‍👦","👩‍👩‍👧‍👧","👨‍👦","👨‍👦‍👦","👨‍👧","👨‍👧‍👦","👨‍👧‍👧","👩‍👦","👩‍👦‍👦","👩‍👧","👩‍👧‍👦","👩‍👧‍👧","🗣️","👤","👥","🫂","👪️","🧑‍🧑‍🧒","🧑‍🧑‍🧒‍🧒","🧑‍🧒","🧑‍🧒‍🧒","👣","🫆"]},{"id":"nature","name":"Животные и природа","icon":"local_florist","emojis":["🐵","🐒","🦍","🦧","🐶","🐕️","🦮","🐕‍🦺","🐩","🐺","🦊","🦝","🐱","🐈️","🐈‍⬛","🦁","🐯","🐅","🐆","🐴","🫎","🫏","🐎","🦄","🦓","🦌","🦬","🐮","🐂","🐃","🐄","🐷","🐖","🐗","🐽","🐏","🐑","🐐","🐪","🐫","🦙","🦒","🐘","🦣","🦏","🦛","🐭","🐁","🐀","🐹","🐰","🐇","🐿️","🦫","🦔","🦇","🐻","🐻‍❄️","🐨","🐼","🦥","🦦","🦨","🦘","🦡","🐾","🦃","🐔","🐓","🐣","🐤","🐥","🐦️","🐧","🕊️","🦅","🦆","🦢","🦉","🦤","🪶","🦩","🦚","🦜","🪽","🐦‍⬛","🪿","🐦‍🔥","🐸","🐊","🐢","🦎","🐍","🐲","🐉","🦕","🦖","🐳","🐋","🐬","🦭","🐟️","🐠","🐡","🦈","🐙","🐚","🪸","🪼","🦀","🦞","🦐","🦑","🦪","🐌","🦋","🐛","🐜","🐝","🪲","🐞","🦗","🪳","🕷️","🕸️","🦂","🦟","🪰","🪱","🦠","💐","🌸","💮","🪷","🏵️","🌹","🥀","🌺","🌻","🌼","🌷","🪻","🌱","🪴","🌲","🌳","🌴","🌵","🌾","🌿","☘️","🍀","🍁","🍂","🍃","🪹","🪺","🍄","🪾"]},{"id":"food","name":"Еда и напитки","icon":"local_cafe","emojis":["🍇","🍈","🍉","🍊","🍋","🍋‍🟩","🍌","🍍","🥭","🍎","🍏","🍐","🍑","🍒","🍓","🫐","🥝","🍅","🫒","🥥","🥑","🍆","🥔","🥕","🌽","🌶️","🫑","🥒","🥬","🥦","🧄","🧅","🥜","🫘","🌰","🫚","🫛","🍄‍🟫","🫜","🍞","🥐","🥖","🫓","🥨","🥯","🥞","🧇","🧀","🍖","🍗","🥩","🥓","🍔","🍟","🍕","🌭","🥪","🌮","🌯","🫔","🥙","🧆","🥚","🍳","🥘","🍲","🫕","🥣","🥗","🍿","🧈","🧂","🥫","🍱","🍘","🍙","🍚","🍛","🍜","🍝","🍠","🍢","🍣","🍤","🍥","🥮","🍡","🥟","🥠","🥡","🍦","🍧","🍨","🍩","🍪","🎂","🍰","🧁","🥧","🍫","🍬","🍭","🍮","🍯","🍼","🥛","☕️","🫖","🍵","🍶","🍾","🍷","🍸️","🍹","🍺","🍻","🥂","🥃","🫗","🥤","🧋","🧃","🧉","🧊","🥢","🍽️","🍴","🥄","🔪","🫙","🏺"]},{"id":"travel","name":"Путешествия и места","icon":"location_city","emojis":["🌍️","🌎️","🌏️","🌐","🗺️","🗾","🧭","🏔️","⛰️","🌋","🗻","🏕️","🏖️","🏜️","🏝️","🏞️","🏟️","🏛️","🏗️","🧱","🪨","🪵","🛖","🏘️","🏚️","🏠️","🏡","🏢","🏣","🏤","🏥","🏦","🏨","🏩","🏪","🏫","🏬","🏭️","🏯","🏰","💒","🗼","🗽","⛪️","🕌","🛕","🕍","⛩️","🕋","⛲️","⛺️","🌁","🌃","🏙️","🌄","🌅","🌆","🌇","🌉","♨️","🎠","🛝","🎡","🎢","💈","🎪","🚂","🚃","🚄","🚅","🚆","🚇️","🚈","🚉","🚊","🚝","🚞","🚋","🚌","🚍️","🚎","🚐","🚑️","🚒","🚓","🚔️","🚕","🚖","🚗","🚘️","🚙","🛻","🚚","🚛","🚜","🏎️","🏍️","🛵","🦽","🦼","🛺","🚲️","🛴","🛹","🛼","🚏","🛣️","🛤️","🛢️","⛽️","🛞","🚨","🚥","🚦","🛑","🚧","⚓️","🛟","⛵️","🛶","🚤","🛳️","⛴️","🛥️","🚢","✈️","🛩️","🛫","🛬","🪂","💺","🚁","🚟","🚠","🚡","🛰️","🚀","🛸","🛎️","🧳","⌛️","⏳️","⌚️","⏰️","⏱️","⏲️","🕰️","🕛️","🕧️","🕐️","🕜️","🕑️","🕝️","🕒️","🕞️","🕓️","🕟️","🕔️","🕠️","🕕️","🕡️","🕖️","🕢️","🕗️","🕣️","🕘️","🕤️","🕙️","🕥️","🕚️","🕦️","🌑","🌒","🌓","🌔","🌕️","🌖","🌗","🌘","🌙","🌚","🌛","🌜️","🌡️","☀️","🌝","🌞","🪐","⭐️","🌟","🌠","🌌","☁️","⛅️","⛈️","🌤️","🌥️","🌦️","🌧️","🌨️","🌩️","🌪️","🌫️","🌬️","🌀","🌈","🌂","☂️","☔️","⛱️","⚡️","❄️","☃️","⛄️","☄️","🔥","💧","🌊"]},{"id":"activities","name":"Занятия и спорт","icon":"emoji_events","emojis":["🎃","🎄","🎆","🎇","🧨","✨️","🎈","🎉","🎊","🎋","🎍","🎎","🎏","🎐","🎑","🧧","🎀","🎁","🎗️","🎟️","🎫","🎖️","🏆️","🏅","🥇","🥈","🥉","⚽️","⚾️","🥎","🏀","🏐","🏈","🏉","🎾","🥏","🎳","🏏","🏑","🏒","🥍","🏓","🏸","🥊","🥋","🥅","⛳️","⛸️","🎣","🤿","🎽","🎿","🛷","🥌","🎯","🪀","🪁","🔫","🎱","🔮","🪄","🎮️","🕹️","🎰","🎲","🧩","🧸","🪅","🪩","🪆","♠️","♥️","♦️","♣️","♟️","🃏","🀄️","🎴","🎭️","🖼️","🎨","🧵","🪡","🧶","🪢"]},{"id":"objects","name":"Предметы и инструменты","icon":"lightbulb","emojis":["👓️","🕶️","🥽","🥼","🦺","👔","👕","👖","🧣","🧤","🧥","🧦","👗","👘","🥻","🩱","🩲","🩳","👙","👚","🪭","👛","👜","👝","🛍️","🎒","🩴","👞","👟","🥾","🥿","👠","👡","🩰","👢","🪮","👑","👒","🎩","🎓️","🧢","🪖","⛑️","📿","💄","💍","💎","🔇","🔈️","🔉","🔊","📢","📣","📯","🔔","🔕","🎼","🎵","🎶","🎙️","🎚️","🎛️","🎤","🎧️","📻️","🎷","🪗","🎸","🎹","🎺","🎻","🪕","🥁","🪘","🪇","🪈","🪉","📱","📲","☎️","📞","📟️","📠","🔋","🪫","🔌","💻️","🖥️","🖨️","⌨️","🖱️","🖲️","💽","💾","💿️","📀","🧮","🎥","🎞️","📽️","🎬️","📺️","📷️","📸","📹️","📼","🔍️","🔎","🕯️","💡","🔦","🏮","🪔","📔","📕","📖","📗","📘","📙","📚️","📓","📒","📃","📜","📄","📰","🗞️","📑","🔖","🏷️","💰️","🪙","💴","💵","💶","💷","💸","💳️","🧾","💹","✉️","📧","📨","📩","📤️","📥️","📦️","📫️","📪️","📬️","📭️","📮","🗳️","✏️","✒️","🖋️","🖊️","🖌️","🖍️","📝","💼","📁","📂","🗂️","📅","📆","🗒️","🗓️","📇","📈","📉","📊","📋️","📌","📍","📎","🖇️","📏","📐","✂️","🗃️","🗄️","🗑️","🔒️","🔓️","🔏","🔐","🔑","🗝️","🔨","🪓","⛏️","⚒️","🛠️","🗡️","⚔️","💣️","🪃","🏹","🛡️","🪚","🔧","🪛","🔩","⚙️","🗜️","⚖️","🦯","🔗","⛓️‍💥","⛓️","🪝","🧰","🧲","🪜","🪏","⚗️","🧪","🧫","🧬","🔬","🔭","📡","💉","🩸","💊","🩹","🩼","🩺","🩻","🚪","🛗","🪞","🪟","🛏️","🛋️","🪑","🚽","🪠","🚿","🛁","🪤","🪒","🧴","🧷","🧹","🧺","🧻","🪣","🧼","🫧","🪥","🧽","🧯","🛒","🚬","⚰️","🪦","⚱️","🧿","🪬","🗿","🪧","🪪"]},{"id":"symbols","name":"Символы","icon":"music_note","emojis":["🏧","🚮","🚰","♿️","🚹️","🚺️","🚻","🚼️","🚾","🛂","🛃","🛄","🛅","⚠️","🚸","⛔️","🚫","🚳","🚭️","🚯","🚱","🚷","📵","🔞","☢️","☣️","⬆️","↗️","➡️","↘️","⬇️","↙️","⬅️","↖️","↕️","↔️","↩️","↪️","⤴️","⤵️","🔃","🔄","🔙","🔚","🔛","🔜","🔝","🛐","⚛️","🕉️","✡️","☸️","☯️","✝️","☦️","☪️","☮️","🕎","🔯","🪯","♈️","♉️","♊️","♋️","♌️","♍️","♎️","♏️","♐️","♑️","♒️","♓️","⛎️","🔀","🔁","🔂","▶️","⏩️","⏭️","⏯️","◀️","⏪️","⏮️","🔼","⏫️","🔽","⏬️","⏸️","⏹️","⏺️","⏏️","🎦","🔅","🔆","📶","🛜","📳","📴","♀️","♂️","⚧️","✖️","➕️","➖️","➗️","🟰","♾️","‼️","⁉️","❓️","❔️","❕️","❗️","〰️","💱","💲","⚕️","♻️","⚜️","🔱","📛","🔰","⭕️","✅️","☑️","✔️","❌️","❎️","➰️","➿️","〽️","✳️","✴️","❇️","©️","®️","™️","🫟","#️⃣","*️⃣","0️⃣","1️⃣","2️⃣","3️⃣","4️⃣","5️⃣","6️⃣","7️⃣","8️⃣","9️⃣","🔟","🔠","🔡","🔢","🔣","🔤","🅰️","🆎","🅱️","🆑","🆒","🆓","ℹ️","🆔","Ⓜ️","🆕","🆖","🅾️","🆗","🅿️","🆘","🆙","🆚","🈁","🈂️","🈷️","🈶","🈯️","🉐","🈹","🈚️","🈲","🉑","🈸","🈴","🈳","㊗️","㊙️","🈺","🈵","🔴","🟠","🟡","🟢","🔵","🟣","🟤","⚫️","⚪️","🟥","🟧","🟨","🟩","🟦","🟪","🟫","⬛️","⬜️","◼️","◻️","◾️","◽️","▪️","▫️","🔶","🔷","🔸","🔹","🔺","🔻","💠","🔘","🔳","🔲"]},{"id":"flags","name":"Флаги","icon":"flag","emojis":["🏁","🚩","🎌","🏴","🏳️","🏳️‍🌈","🏳️‍⚧️","🏴‍☠️","🇦🇨","🇦🇩","🇦🇪","🇦🇫","🇦🇬","🇦🇮","🇦🇱","🇦🇲","🇦🇴","🇦🇶","🇦🇷","🇦🇸","🇦🇹","🇦🇺","🇦🇼","🇦🇽","🇦🇿","🇧🇦","🇧🇧","🇧🇩","🇧🇪","🇧🇫","🇧🇬","🇧🇭","🇧🇮","🇧🇯","🇧🇱","🇧🇲","🇧🇳","🇧🇴","🇧🇶","🇧🇷","🇧🇸","🇧🇹","🇧🇻","🇧🇼","🇧🇾","🇧🇿","🇨🇦","🇨🇨","🇨🇩","🇨🇫","🇨🇬","🇨🇭","🇨🇮","🇨🇰","🇨🇱","🇨🇲","🇨🇳","🇨🇴","🇨🇵","🇨🇶","🇨🇷","🇨🇺","🇨🇻","🇨🇼","🇨🇽","🇨🇾","🇨🇿","🇩🇪","🇩🇬","🇩🇯","🇩🇰","🇩🇲","🇩🇴","🇩🇿","🇪🇦","🇪🇨","🇪🇪","🇪🇬","🇪🇭","🇪🇷","🇪🇸","🇪🇹","🇪🇺","🇫🇮","🇫🇯","🇫🇰","🇫🇲","🇫🇴","🇫🇷","🇬🇦","🇬🇧","🇬🇩","🇬🇪","🇬🇫","🇬🇬","🇬🇭","🇬🇮","🇬🇱","🇬🇲","🇬🇳","🇬🇵","🇬🇶","🇬🇷","🇬🇸","🇬🇹","🇬🇺","🇬🇼","🇬🇾","🇭🇰","🇭🇲","🇭🇳","🇭🇷","🇭🇹","🇭🇺","🇮🇨","🇮🇩","🇮🇪","🇮🇱","🇮🇲","🇮🇳","🇮🇴","🇮🇶","🇮🇷","🇮🇸","🇮🇹","🇯🇪","🇯🇲","🇯🇴","🇯🇵","🇰🇪","🇰🇬","🇰🇭","🇰🇮","🇰🇲","🇰🇳","🇰🇵","🇰🇷","🇰🇼","🇰🇾","🇰🇿","🇱🇦","🇱🇧","🇱🇨","🇱🇮","🇱🇰","🇱🇷","🇱🇸","🇱🇹","🇱🇺","🇱🇻","🇱🇾","🇲🇦","🇲🇨","🇲🇩","🇲🇪","🇲🇫","🇲🇬","🇲🇭","🇲🇰","🇲🇱","🇲🇲","🇲🇳","🇲🇴","🇲🇵","🇲🇶","🇲🇷","🇲🇸","🇲🇹","🇲🇺","🇲🇻","🇲🇼","🇲🇽","🇲🇾","🇲🇿","🇳🇦","🇳🇨","🇳🇪","🇳🇫","🇳🇬","🇳🇮","🇳🇱","🇳🇴","🇳🇵","🇳🇷","🇳🇺","🇳🇿","🇴🇲","🇵🇦","🇵🇪","🇵🇫","🇵🇬","🇵🇭","🇵🇰","🇵🇱","🇵🇲","🇵🇳","🇵🇷","🇵🇸","🇵🇹","🇵🇼","🇵🇾","🇶🇦","🇷🇪","🇷🇴","🇷🇸","🇷🇺","🇷🇼","🇸🇦","🇸🇧","🇸🇨","🇸🇩","🇸🇪","🇸🇬","🇸🇭","🇸🇮","🇸🇯","🇸🇰","🇸🇱","🇸🇲","🇸🇳","🇸🇴","🇸🇷","🇸🇸","🇸🇹","🇸🇻","🇸🇽","🇸🇾","🇸🇿","🇹🇦","🇹🇨","🇹🇩","🇹🇫","🇹🇬","🇹🇭","🇹🇯","🇹🇰","🇹🇱","🇹🇲","🇹🇳","🇹🇴","🇹🇷","🇹🇹","🇹🇻","🇹🇼","🇹🇿","🇺🇦","🇺🇬","🇺🇲","🇺🇳","🇺🇸","🇺🇾","🇺🇿","🇻🇦","🇻🇨","🇻🇪","🇻🇬","🇻🇮","🇻🇳","🇻🇺","🇼🇫","🇼🇸","🇽🇰","🇾🇪","🇾🇹","🇿🇦","🇿🇲","🇿🇼","🏴󠁧󠁢󠁥󠁮󠁧󠁿","🏴󠁧󠁢󠁳󠁣󠁴󠁿","🏴󠁧󠁢󠁷󠁬󠁳󠁿"]}];
 
     let tabEmojiPickerTargetId = null;
+    let tabActionTargetId = null;
     let activeTabEmojiCategory = 'smileys';
     let tabEmojiSearchQuery = '';
     let tabIconMenuTargetId = null;
@@ -4998,6 +5085,83 @@
       if (Array.isArray(category.emojis)) return category.emojis;
       return (category.emojis || '').split(' ').filter(Boolean);
     }
+
+    function hideTabActionMenu() {
+      document.getElementById('tab-action-menu')?.classList.add('hidden');
+      tabActionTargetId = null;
+    }
+
+    function openTabActionMenu(tabId, anchorEl) {
+      const menu = document.getElementById('tab-action-menu');
+      if (!menu || !anchorEl) return;
+      tabActionTargetId = tabId;
+      hideTabEmojiPicker();
+      hideTabIconMenu();
+      hideEditorContextMenu();
+      menu.classList.remove('hidden');
+      const rect = anchorEl.getBoundingClientRect();
+      const width = menu.offsetWidth || 224;
+      const height = menu.offsetHeight || 120;
+      // Открываем меню вправо от кнопки, чтобы не перекрывать вкладки ниже.
+      let left = rect.right + 4;
+      let top = rect.bottom + 4;
+      if (left + width > window.innerWidth - 8) left = Math.max(8, rect.left - width - 4);
+      if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 4);
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+    }
+
+    async function copyTabLink(tabId) {
+      const id = tabId || appState.activeTabId;
+      if (!id) return;
+      const url = documentUrlFor(appState.currentDocId, id);
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(url);
+        } else {
+          throw new Error('clipboard API unavailable');
+        }
+      } catch (err) {
+        try {
+          const textarea = document.createElement('textarea');
+          textarea.value = url;
+          textarea.style.position = 'fixed';
+          textarea.style.opacity = '0';
+          document.body.appendChild(textarea);
+          textarea.select();
+          document.execCommand('copy');
+          textarea.remove();
+        } catch (copyErr) {}
+      }
+      showToast('Ссылка на вкладку скопирована');
+      hideTabActionMenu();
+    }
+
+    document.getElementById('tab-action-rename')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const tabId = tabActionTargetId;
+      const tab = findTab(tabId);
+      const row = document.querySelector(`.tab-row[data-tab-id="${CSS.escape ? CSS.escape(tabId) : tabId}"]`);
+      hideTabActionMenu();
+      if (tab && row) startInlineTabRename(row, tab);
+    });
+
+    document.getElementById('tab-action-copy-link')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      copyTabLink(tabActionTargetId);
+    });
+
+    document.getElementById('tab-action-delete')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const tabId = tabActionTargetId;
+      hideTabActionMenu();
+      if (tabId) deleteTab(tabId);
+    });
+
+    document.addEventListener('wheel', () => hideTabActionMenu(), { passive: true });
 
     function openTabEmojiPicker(tabId, anchorEl) {
       const pop = document.getElementById('tab-emoji-popover');
@@ -5555,18 +5719,11 @@
           <span class="tab-title-label truncate">${escapeHtml(tab.title)}</span>
         </div>
         <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-          <button type="button" class="tab-rename-btn w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer" title="Переименовать">
-            <span class="material-symbols-outlined text-[15px]">edit</span>
+          <button type="button" class="tab-more-btn w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer" title="Действия с вкладкой" aria-label="Действия с вкладкой">
+            <span class="material-symbols-outlined text-[15px]">more_vert</span>
           </button>
-          ${getAllTabs().length > 1 ? `
-            <button type="button" class="tab-del-btn w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer" title="Удалить вкладку">
-              <span class="material-symbols-outlined text-[15px]">close</span>
-            </button>
-          ` : ''}
         </div>
       `;
-
-      const renameBtn = row.querySelector('.tab-rename-btn');
 
       // Drop по самой вкладке = вложить внутрь; между вкладками отдельные .tab-drop-zone.
       // Custom mousedown/mousemove/mouseup + document.wheel реализованы на document; native drag отключён,
@@ -5598,18 +5755,12 @@
         };
       }
 
-      if (renameBtn) {
-        renameBtn.onclick = (e) => {
+      const moreBtn = row.querySelector('.tab-more-btn');
+      if (moreBtn) {
+        moreBtn.onclick = (e) => {
+          e.preventDefault();
           e.stopPropagation();
-          startInlineTabRename(row, tab);
-        };
-      }
-
-      const delBtn = row.querySelector('.tab-del-btn');
-      if (delBtn) {
-        delBtn.onclick = (e) => {
-          e.stopPropagation();
-          deleteTab(tab.id);
+          openTabActionMenu(tab.id, moreBtn);
         };
       }
 
@@ -5701,10 +5852,12 @@
     function switchTab(tabId) {
       if (tabId === appState.activeTabId) return;
       hideImageResizeOverlay();
+      hideTabActionMenu();
       syncCurrentTabContent();
       appState.activeTabId = tabId;
       drawUndoStack = [];
       renderAll();
+      updateDocumentAddressBar(appState.currentDocId, appState.activeTabId);
     }
 
     function addNewTab() {
@@ -6247,10 +6400,24 @@
       const anchor = e.target.closest('a');
       if (anchor && editorEl.contains(anchor)) {
         const href = anchor.getAttribute('href');
-        if (href) {
-          e.preventDefault();
-          window.open(href, '_blank', 'noopener,noreferrer');
-        }
+        if (!href) return;
+        e.preventDefault();
+
+        // Ссылка внутри этого же документа на другую вкладку: просто переключаем вкладку.
+        try {
+          const linkUrl = new URL(href, window.location.href);
+          if (linkUrl.hash.startsWith('#doc=')) {
+            const params = new URLSearchParams(linkUrl.hash.slice(1));
+            const docId = params.get('doc') || '';
+            if (docId === appState.currentDocId) {
+              const tabId = params.get('tab') || '';
+              if (tabId && findTab(tabId)) switchTab(tabId);
+              return;
+            }
+          }
+        } catch (err) {}
+
+        window.open(href, '_blank', 'noopener,noreferrer');
       }
     });
 
