@@ -815,6 +815,10 @@
                   <span>Страницы:</span>
                   <input id="view-pages-checkbox" type="checkbox" onchange="togglePagedViewMode(this.checked)" class="accent-[#0B57D0] w-4 h-4 cursor-pointer">
                 </label>
+                <label class="dropdown-option cursor-pointer select-none" onclick="event.stopPropagation()">
+                  <span>Автокоррекция размера</span>
+                  <input id="view-autocorrect-checkbox" type="checkbox" checked onchange="toggleSizeAutocorrect(this.checked)" class="accent-[#0B57D0] w-4 h-4 cursor-pointer">
+                </label>
                 <div id="view-resize-step-btn" class="dropdown-option relative" onmouseenter="openResizeStepMenu(event)" onclick="openResizeStepMenu(event)">
                   <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[18px] text-[#0B57D0]">straighten</span>Изменение размера</span>
                   <span class="material-symbols-outlined text-[18px] text-[#747775]">chevron_right</span>
@@ -1567,6 +1571,7 @@
       statsScope: 'doc',
       pagedView: false,
       imageResizeStepMm: 0,
+      imageSizeAutocorrect: true,
       tabs: [
         {
           id: 'tab-1',
@@ -2162,6 +2167,8 @@
 
       const pageCheckbox = document.getElementById('view-pages-checkbox');
       if (pageCheckbox) pageCheckbox.checked = !!appState.pagedView;
+      const autocorrectCheckbox = document.getElementById('view-autocorrect-checkbox');
+      if (autocorrectCheckbox) autocorrectCheckbox.checked = appState.imageSizeAutocorrect !== false;
       updateResizeStepUI();
       applyPagedViewMode();
 
@@ -3691,6 +3698,7 @@
         statsScope: appState.statsScope,
         pagedView: appState.pagedView,
         imageResizeStepMm: appState.imageResizeStepMm || 0,
+        imageSizeAutocorrect: appState.imageSizeAutocorrect !== false,
         tabs: [
           {
             id: 'tab-1',
@@ -6501,6 +6509,39 @@
       });
     }
 
+    function fitNewImagesToLine(existingImages) {
+      const newImages = Array.from(editorEl.querySelectorAll('img.gd-pasted-image')).filter(img => !existingImages.has(img));
+      if (newImages.length <= 1) return;
+
+      const wrappers = new Set();
+      newImages.forEach(img => {
+        let top = img.parentElement;
+        while (top && top.parentElement && top.parentElement !== editorEl) top = top.parentElement;
+        wrappers.add(top && top !== editorEl ? top : img.parentElement);
+      });
+      wrappers.forEach(wrapper => {
+        if (!wrapper) return;
+        wrapper.style.whiteSpace = 'nowrap';
+        wrapper.setAttribute('data-pasted-image-row', '1');
+      });
+
+      const editorStyle = getComputedStyle(editorEl);
+      const padding = (parseFloat(editorStyle.paddingLeft) || 0) + (parseFloat(editorStyle.paddingRight) || 0);
+      const availableWidth = Math.max(200, editorEl.clientWidth - padding - 8);
+      const sizes = newImages.map(img => img.getBoundingClientRect()).filter(rect => rect.width > 0);
+      const totalWidth = sizes.reduce((sum, rect) => sum + rect.width, 0);
+      if (totalWidth > availableWidth && totalWidth > 0) {
+        const scale = availableWidth / totalWidth;
+        newImages.forEach(img => {
+          const rect = img.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          img.style.width = `${rect.width * scale}px`;
+          img.style.height = `${rect.height * scale}px`;
+        });
+      }
+      syncCurrentTabContent();
+    }
+
     function setupGoogleDocsPasteIntegration() {
       editorEl.addEventListener('paste', (e) => {
         const clipboard = e.clipboardData;
@@ -6526,8 +6567,10 @@
         const htmlData = clipboard.getData('text/html');
         if (htmlData) {
           e.preventDefault();
+          const existingImages = new Set(Array.from(editorEl.querySelectorAll('img')));
           const cleaned = sanitizeGoogleDocsHtml(htmlData);
           insertHtmlAtSelection(cleaned, true);
+          fitNewImagesToLine(existingImages);
         }
       });
     }
@@ -6641,6 +6684,12 @@
     document.getElementById('resize-step-menu')?.addEventListener('mouseleave', hideResizeStepMenu);
     document.getElementById('table-picker-menu')?.addEventListener('mouseleave', hideTablePicker);
     document.getElementById('symbols-menu')?.addEventListener('mouseleave', hideSymbolsMenu);
+
+    function toggleSizeAutocorrect(enabled) {
+      appState.imageSizeAutocorrect = !!enabled;
+      if (!enabled) hideSizeSnapGuides();
+      scheduleSave();
+    }
 
     function togglePagedViewMode(enabled) {
       appState.pagedView = !!enabled;
@@ -6757,6 +6806,7 @@
     }
 
     function snapResizeDimension(img, dimension, value, snapState) {
+      if (!appState.imageSizeAutocorrect) return { value };
       const key = dimension;
       const candidates = getSameRowImages(img).map(other => ({
         el: other,
