@@ -2169,6 +2169,11 @@
       if (pageCheckbox) pageCheckbox.checked = !!appState.pagedView;
       const autocorrectCheckbox = document.getElementById('view-autocorrect-checkbox');
       if (autocorrectCheckbox) autocorrectCheckbox.checked = appState.imageSizeAutocorrect !== false;
+      // Убираем следы прежней авто-подгонки строк изображений.
+      editorEl.querySelectorAll('[data-pasted-image-row]').forEach(el => {
+        el.style.whiteSpace = '';
+        el.removeAttribute('data-pasted-image-row');
+      });
       updateResizeStepUI();
       applyPagedViewMode();
 
@@ -6509,27 +6514,6 @@
       });
     }
 
-    function fitNewImagesToLine(existingImages) {
-      const newImages = Array.from(editorEl.querySelectorAll('img.gd-pasted-image')).filter(img => !existingImages.has(img));
-      if (newImages.length <= 1) return;
-
-      const wrappers = new Set();
-      newImages.forEach(img => {
-        let top = img.parentElement;
-        while (top && top.parentElement && top.parentElement !== editorEl) top = top.parentElement;
-        wrappers.add(top && top !== editorEl ? top : img.parentElement);
-      });
-      wrappers.forEach(wrapper => {
-        if (!wrapper) return;
-        wrapper.style.whiteSpace = 'nowrap';
-        wrapper.setAttribute('data-pasted-image-row', '1');
-      });
-
-      // Размер НЕ меняем: картинки остаются такими, какими пришли из Google Docs.
-      // Если их суммарная ширина больше листа — лист можно прокрутить горизонтально.
-      syncCurrentTabContent();
-    }
-
     function setupGoogleDocsPasteIntegration() {
       editorEl.addEventListener('paste', (e) => {
         const clipboard = e.clipboardData;
@@ -6555,10 +6539,8 @@
         const htmlData = clipboard.getData('text/html');
         if (htmlData) {
           e.preventDefault();
-          const existingImages = new Set(Array.from(editorEl.querySelectorAll('img')));
           const cleaned = sanitizeGoogleDocsHtml(htmlData);
           insertHtmlAtSelection(cleaned, true);
-          fitNewImagesToLine(existingImages);
         }
       });
     }
