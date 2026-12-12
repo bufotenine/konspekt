@@ -378,6 +378,10 @@
       border-radius: 0;
       margin: 0;
     }
+    #document-sheet .image-flow-placeholder {
+      background: transparent;
+      pointer-events: none;
+    }
     #document-sheet img.selected-doc-img {
       box-shadow: 0 0 0 2px #0B57D0;
     }
@@ -412,6 +416,23 @@
     .img-resize-handle.s  { bottom: -6px; left: calc(50% - 5px); cursor: ns-resize; }
     .img-resize-handle.sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
     .img-resize-handle.w  { top: calc(50% - 5px); left: -6px; cursor: ew-resize; }
+
+    .size-snap-guide {
+      position: fixed;
+      pointer-events: none;
+      z-index: 46;
+      background: transparent;
+    }
+    #size-snap-h-guide {
+      height: 1px;
+      background: #0B57D0;
+      opacity: 0.75;
+    }
+    #size-snap-v-guide {
+      width: 1px;
+      background: #0B57D0;
+      opacity: 0.75;
+    }
 
     .img-rotate-stem {
       position: absolute;
@@ -475,7 +496,11 @@
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.08);
       padding: 5px;
       min-width: 185px;
-      z-index: 35;   /* выше листа, но ниже header / sidebar */
+      z-index: 50;   /*Above синей рамки / холста, но ниже верхней панели (60)*/
+    }
+    body.context-menu-open #image-resize-overlay,
+    body.context-menu-open #drawing-canvas {
+      z-index: 40 !important;
     }
 
     /* Special Characters Dialog */
@@ -790,6 +815,10 @@
                   <span>Страницы:</span>
                   <input id="view-pages-checkbox" type="checkbox" onchange="togglePagedViewMode(this.checked)" class="accent-[#0B57D0] w-4 h-4 cursor-pointer">
                 </label>
+                <div id="view-resize-step-btn" class="dropdown-option relative" onmouseenter="openResizeStepMenu(event)" onclick="openResizeStepMenu(event)">
+                  <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[18px] text-[#0B57D0]">straighten</span>Изменение размера</span>
+                  <span class="material-symbols-outlined text-[18px] text-[#747775]">chevron_right</span>
+                </div>
               </div>
             </div>
 
@@ -813,6 +842,14 @@
             </div>
           </nav>
         </div>
+      </div>
+
+      <!-- Resize step submenu -->
+      <div id="resize-step-menu" class="hidden fixed bg-white border border-[#E1E5EA] rounded-xl shadow-xl z-[70] w-[260px] p-3" onclick="event.stopPropagation()">
+        <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#444746] mb-2">Изменение размера</div>
+        <input id="resize-step-slider" type="range" min="0" max="10" step="0.1" value="0" class="w-full accent-[#0B57D0] cursor-pointer">
+        <div id="resize-step-value" class="mt-1 text-[12px] text-[#0B57D0] font-bold">Отсутствует</div>
+        <div class="mt-1 text-[10px] text-[#747775]">Шаг изменения: 0.1 мм … 1 см</div>
       </div>
 
       <!-- Table picker submenu -->
@@ -1204,6 +1241,8 @@
     <!-- Кнопка перемещения фигуры (показывается только для незаполненных фигур под синей рамкой) -->
     <div class="img-move-handle" data-action="shape-move" title="Переместить фигуру"></div>
   </div>
+  <div id="size-snap-h-guide" class="hidden size-snap-guide"></div>
+  <div id="size-snap-v-guide" class="hidden size-snap-guide"></div>
 
   <!-- ===================================================================== -->
   <!-- CUSTOM RIGHT-CLICK CONTEXT MENU (Delete img, Copy, Paste, Link)       -->
@@ -1527,6 +1566,7 @@
       statsPinned: false,
       statsScope: 'doc',
       pagedView: false,
+      imageResizeStepMm: 0,
       tabs: [
         {
           id: 'tab-1',
@@ -1636,7 +1676,7 @@
 
     function setupTactileButtonFeedback() {
       document.addEventListener('click', (e) => {
-        const btn = e.target.closest('button, .tb-btn, .menu-item-btn');
+        const btn = e.target && e.target.closest ? e.target.closest('button, .tb-btn, .menu-item-btn') : null;
         if (!btn) return;
         btn.classList.remove('is-clicked-pop');
         void btn.offsetWidth;
@@ -2122,6 +2162,7 @@
 
       const pageCheckbox = document.getElementById('view-pages-checkbox');
       if (pageCheckbox) pageCheckbox.checked = !!appState.pagedView;
+      updateResizeStepUI();
       applyPagedViewMode();
 
       renderAvatar();
@@ -2134,6 +2175,7 @@
     function hideEditorContextMenu() {
       const ctxMenu = document.getElementById('editor-context-menu');
       if (ctxMenu) ctxMenu.classList.add('hidden');
+      document.body.classList.remove('context-menu-open');
       if (contextMenuRaf !== null) cancelAnimationFrame(contextMenuRaf);
       contextMenuRaf = null;
       contextMenuAnchor = null;
@@ -2180,7 +2222,13 @@
       if (contextTargetImgEl === img) {
         contextTargetImgEl = null;
       }
+      const placeholderId = img.dataset.imagePlaceholderId || '';
       img.remove();
+      if (placeholderId) {
+        editorEl.querySelectorAll('.image-flow-placeholder').forEach(ph => {
+          if (ph.dataset.imagePlaceholderFor === placeholderId) ph.remove();
+        });
+      }
       syncCurrentTabContent();
       updateStatisticsDisplay();
       ensureSeamlessSheetExtension();
@@ -2940,6 +2988,7 @@
           y: e.clientY - contextRect.top + (contextScrollArea ? contextScrollArea.scrollTop : 0)
         };
         ctxMenu.classList.remove('hidden');
+        document.body.classList.add('context-menu-open');
         positionEditorContextMenu();
         startContextMenuPositionLoop();
       });
@@ -2966,6 +3015,7 @@
       document.getElementById('table-picker-menu')?.classList.add('hidden');
       document.getElementById('symbols-menu')?.classList.add('hidden');
       document.getElementById('tab-action-menu')?.classList.add('hidden');
+      document.getElementById('resize-step-menu')?.classList.add('hidden');
     }
 
     function showStatsSubmenu() {
@@ -3640,6 +3690,7 @@
         statsPinned: appState.statsPinned,
         statsScope: appState.statsScope,
         pagedView: appState.pagedView,
+        imageResizeStepMm: appState.imageResizeStepMm || 0,
         tabs: [
           {
             id: 'tab-1',
@@ -6362,6 +6413,15 @@
       closeAllModals();
     }
 
+    function handleLinkModalEnter(e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      e.stopPropagation();
+      confirmInsertLink();
+    }
+    document.getElementById('link-url-input')?.addEventListener('keydown', handleLinkModalEnter);
+    document.getElementById('link-text-input')?.addEventListener('keydown', handleLinkModalEnter);
+
     function insertHtmlAtSelection(html, insertAtStartIfNoSelection = false) {
       const sel = window.getSelection();
       if (sel && sel.rangeCount > 0 && editorEl.contains(sel.anchorNode)) {
@@ -6527,6 +6587,61 @@
       return doc.body.innerHTML;
     }
 
+    function formatResizeStep(mm) {
+      if (!mm || mm <= 0) return 'Отсутствует';
+      if (mm >= 10) return '1 см';
+      return `${Number(mm).toFixed(1)} мм`;
+    }
+
+    function updateResizeStepUI() {
+      const slider = document.getElementById('resize-step-slider');
+      const value = document.getElementById('resize-step-value');
+      const step = Math.max(0, Math.min(10, Number(appState.imageResizeStepMm) || 0));
+      if (slider) slider.value = String(step);
+      if (value) value.textContent = formatResizeStep(step);
+    }
+
+    function setImageResizeStep(mm) {
+      appState.imageResizeStepMm = Math.max(0, Math.min(10, Number(mm) || 0));
+      updateResizeStepUI();
+      scheduleSave();
+    }
+
+    function getImageResizeStepPx() {
+      const mm = Math.max(0, Math.min(10, Number(appState.imageResizeStepMm) || 0));
+      return mm * 96 / 25.4;   // 1 mm ≈ 3.7795 CSS px
+    }
+
+    function hideResizeStepMenu() {
+      document.getElementById('resize-step-menu')?.classList.add('hidden');
+    }
+
+    function openResizeStepMenu(e) {
+      if (!e) return;
+      e.preventDefault();
+      e.stopPropagation();
+      // Родительское меню «Вид» оставляем открытым, как и для «Вставка → Таблица/Символы».
+      const menu = document.getElementById('resize-step-menu');
+      if (!menu) return;
+      updateResizeStepUI();
+      menu.classList.remove('hidden');
+      const rect = e.currentTarget ? e.currentTarget.getBoundingClientRect() : { right: 0, left: 0, top: 0 };
+      const width = menu.offsetWidth || 260;
+      let left = rect.right + 4;
+      if (left + width > window.innerWidth - 8) left = Math.max(8, rect.left - width - 4);
+      const maxTop = Math.max(8, window.innerHeight - (menu.offsetHeight || 130) - 8);
+      menu.style.left = `${left}px`;
+      menu.style.top = `${Math.min(maxTop, Math.max(8, rect.top))}px`;
+    }
+
+    document.getElementById('resize-step-slider')?.addEventListener('input', (e) => setImageResizeStep(e.target.value));
+
+    // Единая логика подменю: открываются вправо, родитель остается,
+    // при уходе мыши подменю закрывается, клик вне закрывает оба.
+    document.getElementById('resize-step-menu')?.addEventListener('mouseleave', hideResizeStepMenu);
+    document.getElementById('table-picker-menu')?.addEventListener('mouseleave', hideTablePicker);
+    document.getElementById('symbols-menu')?.addEventListener('mouseleave', hideSymbolsMenu);
+
     function togglePagedViewMode(enabled) {
       appState.pagedView = !!enabled;
       applyPagedViewMode();
@@ -6565,6 +6680,134 @@
       };
       reader.readAsDataURL(file);
       event.target.value = '';
+    }
+
+    // Переводит in-flow изображение в absolute без визуального скачка: координаты берутся из текущего rect.
+    function ensureAbsoluteImageAtCurrentRect(img) {
+      if (!img) return null;
+      const rect = img.getBoundingClientRect();
+      if (getComputedStyle(img).position === 'absolute') {
+        return {
+          left: parseFloat(img.style.left) || 0,
+          top: parseFloat(img.style.top) || 0,
+          width: img.offsetWidth || rect.width,
+          height: img.offsetHeight || rect.height,
+          wasAbsolute: true
+        };
+      }
+      const sheetRect = editorEl.getBoundingClientRect();
+      const left = rect.left - sheetRect.left;
+      const top = rect.top - sheetRect.top;
+      const width = rect.width;
+      const height = rect.height;
+
+      // Оставляем плейсхолдер ровно на месте картинки: текст вокруг не схлопывается и не прыгает.
+      const parent = img.parentNode;
+      if (parent && parent !== editorEl) {
+        if (!img.dataset.imagePlaceholderId) {
+          const placeholder = document.createElement('span');
+          placeholder.className = 'image-flow-placeholder';
+          placeholder.dataset.imagePlaceholderFor = ensureObjectId(img);
+          placeholder.style.display = 'inline-block';
+          placeholder.style.width = `${width}px`;
+          placeholder.style.height = `${height}px`;
+          placeholder.style.verticalAlign = 'baseline';
+          parent.insertBefore(placeholder, img);
+          img.dataset.imagePlaceholderId = placeholder.dataset.imagePlaceholderFor;
+        }
+        // Внешняя обёртка Google Docs не должна становиться position:relative,
+        // иначе absolute-координаты будут считаться от неё, а не от листа.
+        let top = parent;
+        while (top.parentNode && top.parentNode !== editorEl) top = top.parentNode;
+        if (top && top !== editorEl) {
+          top.setAttribute('data-paste-absolute', '1');
+          if (getComputedStyle(top).position === 'relative') top.style.position = 'static';
+        }
+      }
+
+      img.style.width = `${width}px`;
+      img.style.height = `${height}px`;
+      img.style.position = 'absolute';
+      img.style.left = `${left}px`;
+      img.style.top = `${top}px`;
+      img.style.margin = '0';
+      img.style.zIndex = '10';
+      return { left, top, width, height, wasAbsolute: false };
+    }
+
+    const SIZE_SNAP_THRESHOLD_PX = 12;
+    const SIZE_SNAP_HOLD_PX = 20;
+
+    function hideSizeSnapGuides() {
+      document.getElementById('size-snap-h-guide')?.classList.add('hidden');
+      document.getElementById('size-snap-v-guide')?.classList.add('hidden');
+    }
+
+    function getSameRowImages(img) {
+      if (!img) return [];
+      const rect = img.getBoundingClientRect();
+      return Array.from(editorEl.querySelectorAll('img')).filter(other => {
+        if (other === img || other.id === 'drawing-canvas' || !editorEl.contains(other)) return false;
+        const r = other.getBoundingClientRect();
+        if (!r.width || !r.height) return false;
+        const sameTop = Math.abs(r.top - rect.top) <= 18;
+        const sameCenter = Math.abs((r.top + r.height / 2) - (rect.top + rect.height / 2)) <= 26;
+        return sameTop || sameCenter;
+      });
+    }
+
+    function snapResizeDimension(img, dimension, value, snapState) {
+      const key = dimension;
+      const candidates = getSameRowImages(img).map(other => ({
+        el: other,
+        size: dimension === 'width' ? other.getBoundingClientRect().width : other.getBoundingClientRect().height
+      })).filter(item => item.size > 0);
+
+      if (snapState[key] != null) {
+        const heldTarget = snapState[key];
+        if (Math.abs(value - heldTarget) <= SIZE_SNAP_HOLD_PX) {
+          return { value: heldTarget, guideEl: snapState[`${key}El`] || null };
+        }
+        snapState[key] = null;
+        snapState[`${key}El`] = null;
+      }
+
+      let nearest = null;
+      candidates.forEach(item => {
+        const distance = Math.abs(value - item.size);
+        if (distance <= SIZE_SNAP_THRESHOLD_PX && (!nearest || distance < nearest.distance)) {
+          nearest = { ...item, distance };
+        }
+      });
+
+      if (nearest) {
+        snapState[key] = nearest.size;
+        snapState[`${key}El`] = nearest.el;
+        return { value: nearest.size, guideEl: nearest.el };
+      }
+      return { value };
+    }
+
+    function updateSizeSnapGuide(dimension, guideEl) {
+      const h = document.getElementById('size-snap-h-guide');
+      const v = document.getElementById('size-snap-v-guide');
+      const target = dimension === 'width' ? v : h;
+      if (!target) return;
+      if (!guideEl || !editorEl.contains(guideEl)) {
+        target.classList.add('hidden');
+        return;
+      }
+      const r = guideEl.getBoundingClientRect();
+      if (dimension === 'width') {
+        v.style.left = `${r.right}px`;
+        v.style.top = `${r.top}px`;
+        v.style.height = `${r.height}px`;
+      } else {
+        h.style.left = `${r.left}px`;
+        h.style.top = `${r.bottom}px`;
+        h.style.width = `${r.width}px`;
+      }
+      target.classList.remove('hidden');
     }
 
     function selectImageForEditing(img) {
@@ -6994,17 +7237,7 @@
           if (e.button !== 0) return;
           e.preventDefault();
           const img = e.target;
-          if (getComputedStyle(img).position !== 'absolute') {
-            const sheetRect = editorEl.getBoundingClientRect();
-            const imgRect = img.getBoundingClientRect();
-            img.style.width = `${img.offsetWidth}px`;
-            img.style.height = `${img.offsetHeight}px`;
-            img.style.position = 'absolute';
-            img.style.left = `${Math.round(imgRect.left - sheetRect.left)}px`;
-            img.style.top = `${Math.round(imgRect.top - sheetRect.top)}px`;
-            img.style.margin = '0';
-            img.style.zIndex = '10';
-          }
+          const alreadyAbsolute = getComputedStyle(img).position === 'absolute';
 
           selectImageForEditing(img);
 
@@ -7019,7 +7252,8 @@
               top: parseFloat(el.style.top) || 0
             });
           };
-          captureDragStart(img);
+          if (alreadyAbsolute) captureDragStart(img);
+          let startPositionCaptured = alreadyAbsolute;
 
           const startX = e.clientX;
           const startY = e.clientY;
@@ -7036,6 +7270,12 @@
               overlay?.classList.add('hidden');
             }
             if (moved) {
+              if (!startPositionCaptured) {
+                // Конвертируем только при реальном перетаскивании, сохраняя визуальную позицию.
+                ensureAbsoluteImageAtCurrentRect(img);
+                captureDragStart(img);
+                startPositionCaptured = true;
+              }
               const curLeft = parseFloat(img.style.left) || 0;
               const curTop = parseFloat(img.style.top) || 0;
               img.style.left = `${Math.round(curLeft + stepDx)}px`;
@@ -7111,12 +7351,23 @@
           isInteractingWithImage = true;
           overlay.classList.add('hidden');
 
+          // Фиксируем визуальную позицию до ресайза: вставленные из Google Docs картинки не прыгают.
+          const startRect = ensureAbsoluteImageAtCurrentRect(img) || {
+            left: 0, top: 0, width: img.offsetWidth, height: img.offsetHeight
+          };
           const startX = e.clientX;
           const startY = e.clientY;
-          const origW = img.offsetWidth;
-          const origH = img.offsetHeight;
-          const origLeft = parseFloat(img.style.left) || 0;
-          const origTop = parseFloat(img.style.top) || 0;
+          const origW = startRect.width;
+          const origH = startRect.height;
+          const origLeft = startRect.left;
+          const origTop = startRect.top;
+          const stepPx = getImageResizeStepPx();
+          const snapState = {};
+
+          const quantize = (value) => {
+            if (stepPx <= 0) return value;
+            return Math.round(value / stepPx) * stepPx;
+          };
 
           const onMove = (ev) => {
             const dx = ev.clientX - startX;
@@ -7128,30 +7379,48 @@
             let newTop = origTop;
 
             if (dir.includes('e')) {
-              newW = Math.max(24, origW + dx);
+              newW = Math.max(24, quantize(origW + dx));
             }
             if (dir.includes('w')) {
-              newW = Math.max(24, origW - dx);
+              newW = Math.max(24, quantize(origW - dx));
               newLeft = origLeft + (origW - newW);
             }
             if (dir.includes('s')) {
-              newH = Math.max(24, origH + dy);
+              newH = Math.max(24, quantize(origH + dy));
             }
             if (dir.includes('n')) {
-              newH = Math.max(24, origH - dy);
+              newH = Math.max(24, quantize(origH - dy));
               newTop = origTop + (origH - newH);
             }
 
-            img.style.width = `${Math.round(newW)}px`;
-            img.style.height = `${Math.round(newH)}px`;
-            img.style.left = `${Math.round(newLeft)}px`;
-            img.style.top = `${Math.round(newTop)}px`;
+            let widthGuide = null;
+            let heightGuide = null;
+            if (dir.includes('e') || dir.includes('w')) {
+              const snapped = snapResizeDimension(img, 'width', newW, snapState);
+              newW = snapped.value;
+              widthGuide = snapped.guideEl;
+              if (dir.includes('w')) newLeft = origLeft + (origW - newW);
+            }
+            if (dir.includes('n') || dir.includes('s')) {
+              const snapped = snapResizeDimension(img, 'height', newH, snapState);
+              newH = snapped.value;
+              heightGuide = snapped.guideEl;
+              if (dir.includes('n')) newTop = origTop + (origH - newH);
+            }
+            updateSizeSnapGuide('width', widthGuide);
+            updateSizeSnapGuide('height', heightGuide);
+
+            img.style.width = `${Math.round(newW * 100) / 100}px`;
+            img.style.height = `${Math.round(newH * 100) / 100}px`;
+            img.style.left = `${Math.round(newLeft * 100) / 100}px`;
+            img.style.top = `${Math.round(newTop * 100) / 100}px`;
           };
 
           const onUp = () => {
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
             isInteractingWithImage = false;
+            hideSizeSnapGuides();
             updateImageResizeOverlay();
             syncCurrentTabContent();
           };
