@@ -1681,6 +1681,10 @@
       document.getElementById('menu-insert-btn')?.classList.remove('open');
       histReset();   // начальное состояние глобальной истории
       scheduleSave();   // миграция + гарантированная запись всех документов
+      // Парсим 2-МБ словарь в свободное время, чтобы первая вставка не тормозила.
+      const warmDict = () => { try { getSpellDict(); } catch (err) {} };
+      if (window.requestIdleCallback) requestIdleCallback(warmDict);
+      else setTimeout(warmDict, 1200);
     });
 
     function runStartupIntroAnimation() {
@@ -1875,17 +1879,22 @@
 
     // Синхронное зеркало не требует отдельного сервера и защищает от reload/обновления,
     // пока асинхронная транзакция IndexedDB ещё не успела завершиться. Квота localStorage не критична.
+    let localMirrorCount = 0;
     function tryWriteLocalStorageSnapshot(serializable) {
       try {
-        const oldRaw = localStorage.getItem(PERSISTENCE_KEY);
-        if (oldRaw) localStorage.setItem(PERSISTENCE_BACKUP_KEY, oldRaw);
-        localStorage.setItem(PERSISTENCE_KEY, JSON.stringify(serializable));
+        const str = JSON.stringify(serializable);
+        // Резервную копию пишем редко: при каждом сохранении это лишние 10 МБ записи.
+        if (!window.indexedDB || (++localMirrorCount % 8 === 0)) {
+          const oldRaw = localStorage.getItem(PERSISTENCE_KEY);
+          if (oldRaw) localStorage.setItem(PERSISTENCE_BACKUP_KEY, oldRaw);
+        }
+        localStorage.setItem(PERSISTENCE_KEY, str);
         return true;
       } catch (err) { return false; }
     }
 
     async function writePersistentState(payload) {
-      const serializable = cloneJson(payload);
+      const serializable = payload;   // payload уже свежий клон — повторно клонировать не нужно
       // 0) Синхронное резервное зеркало (даже если IndexedDB ещё пишется / недоступно / переполнено)
       const syncMirrorWritten = tryWriteLocalStorageSnapshot(serializable);
 
@@ -1920,13 +1929,13 @@
       try { persistCurrentDocumentToLibrary(); } catch (err) {}
     }
 
-    function persistCurrentDocumentToLibrary() {
+    function persistCurrentDocumentToLibrary(stateSnapshot) {
       if (!editorEl || !appState) return;
       if (!appState.currentDocId) appState.currentDocId = newDocumentId();
       const id = appState.currentDocId;
       const title = appState.docTitle || 'Документ без названия';
       let snapshot;
-      try { snapshot = cloneJson(appState); } catch (err) { return; }
+      try { snapshot = stateSnapshot || cloneJson(appState); } catch (err) { return; }
       const existingIdx = documentsLibrary.findIndex(d => d.id === id);
       const existing = existingIdx >= 0 ? documentsLibrary[existingIdx] : {};
       const entry = Object.assign({}, existing, {
@@ -1945,11 +1954,14 @@
     async function saveAllState() {
       if (!persistenceReady) return;
       try { _serializeToTab(); } catch (err) {}
-      persistCurrentDocumentToLibrary();
+      // Один клон состояния на весь проход сохранения (раньше было 5–6 клонов 5-МБ документа).
+      let stateClone;
+      try { stateClone = cloneJson(appState); } catch (err) { return; }
+      persistCurrentDocumentToLibrary(stateClone);
       const payload = {
         schemaVersion: PERSISTENCE_SCHEMA_VERSION,
         savedAt: new Date().toISOString(),
-        appState: cloneJson(appState),
+        appState: stateClone,
         documentsLibrary: cloneJson(documentsLibrary),
         recentlyUsedSymbols: cloneJson(recentlyUsedSymbols || [])
       };
@@ -1961,7 +1973,9 @@
       if (!persistenceReady) return;
       setDocumentSaveStatus('saving');
       clearTimeout(persistTimer);
-      persistTimer = setTimeout(() => { saveAllState().catch(() => setDocumentSaveStatus('error')); }, 350);
+      // Обычный debounce: requestIdleCallback срабатывал в паузы между буквами
+      // и запускал тяжёлое сохранение на КАЖДЫЙ символ — отсюда задержка ввода.
+      persistTimer = setTimeout(() => { saveAllState().catch(() => setDocumentSaveStatus('error')); }, 1200);
     }
 
     async function restorePersistentState() {
@@ -3858,7 +3872,7 @@
       const heading = document.getElementById('stats-modal-heading');
       heading.textContent = scope === 'doc' ? 'Статистика по всему документу' : `Статистика: ${getActiveTab()?.title || 'Вкладка'}`;
       document.getElementById('pin-stats-checkbox').checked = !!appState.statsPinned;
-      updateStatisticsDisplay();
+      updateStatisticsDisplay(true);
       scheduleSave();
       openModal('modal-stats');
     }
@@ -3870,7 +3884,11 @@
       scheduleSave();
     }
 
-    function updateStatisticsDisplay() {
+    function updateStatisticsDisplay(force) {
+      // Счётчики не видны — не тратим время на пересчёт текста всего документа.
+      const statsModal = document.getElementById('modal-stats');
+      const visible = !!appState.statsPinned || !!(statsModal && statsModal.classList.contains('show'));
+      if (!force && !visible) return;
       const scope = appState.statsScope || 'doc';
       const stats = getScopedStatistics(scope);
 
@@ -5376,10 +5394,10 @@
       if (editFlushTimer) clearTimeout(editFlushTimer);
       editFlushTimer = setTimeout(() => {
         editFlushTimer = null;
-        syncCurrentTabContent();       // одна сериализация + история
+        histCommit();                  // одна сериализация + история, Без повторного scheduleSave
         updateStatisticsDisplay();
         ensureSeamlessSheetExtension();
-        scheduleSave();                // сохранение уже через свой debounce
+        // Сохранение уже запущено лёгким debounce в обработчике ввода — здесь не дублируем.
       }, 400);
     }
 
@@ -6823,6 +6841,7 @@
       applyLayerStacking();
       if (skipSync) {
         // Вставка из Google Docs: тяжёлые операции отложены, чтобы не лагало.
+        scheduleSave();
         scheduleEditFlush();
         scheduleSpellHighlight();
       } else {
@@ -6865,6 +6884,7 @@
         lastEditWasMove = false;
         if (revertTableCellOverflow(e)) return;   // текст в ячейке не может выходить за границы
         // Лёгкий путь: тяжёлая сериализация/статистика/история — после паузы.
+        scheduleSave();
         scheduleEditFlush();
         scheduleSpellHighlight();
       });
