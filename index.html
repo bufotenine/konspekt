@@ -6384,6 +6384,7 @@
     function startInlineTabRename(row, tab) {
       const label = row.querySelector('.tab-title-label');
       if (!label) return;
+      const originalTitle = tab.title;
       const input = document.createElement('input');
       input.type = 'text';
       input.value = tab.title;
@@ -6393,20 +6394,28 @@
       input.focus();
       input.select();
 
-      const commit = () => {
-        tab.title = input.value.trim() || 'Без названия';
-        renderTabsList();
-        updateStatisticsDisplay();
-        syncCurrentTabContent();   // переименование вкладки сохраняется
+      let finished = false;
+      const finish = (save) => {
+        if (finished) return;
+        finished = true;
+        tab.title = save ? (input.value.trim() || 'Без названия') : originalTitle;
+        // Меняем только подпись в этой строке — не пересоздаём список из 70+ вкладок.
+        const newLabel = document.createElement('span');
+        newLabel.className = 'tab-title-label truncate';
+        newLabel.textContent = tab.title;
+        if (input.parentNode) input.parentNode.replaceChild(newLabel, input);
+        scheduleEditFlush();
         scheduleSave();
       };
-      input.onblur = commit;
+      input.onblur = () => finish(true);
       input.onkeydown = (e) => {
+        e.stopPropagation();
         if (e.key === 'Enter') {
           e.preventDefault();
-          commit();
+          finish(true);
         } else if (e.key === 'Escape') {
-          renderTabsList();
+          e.preventDefault();
+          finish(false);
         }
       };
     }
