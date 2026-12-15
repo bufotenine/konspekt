@@ -2020,9 +2020,8 @@
       if (persistenceReady) { try { await saveAllState(); } catch (err) {} }
     }
 
-    window.addEventListener('hashchange', () => {
-      if (persistenceReady) loadDocumentFromUrlHash().catch(() => {});
-    });
+    // Хеш больше НЕ переключает вкладки/документы: содержимое жёстко закреплено за вкладкой.
+    // window.addEventListener('hashchange', ...) — сознательно убран.
     window.addEventListener('pagehide', () => { flushPersistence(); });
     window.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flushPersistence();
@@ -4460,7 +4459,13 @@
       if (!tabId) return false;
       const tab = findTab(tabId);
       if (!tab) return false;
-      appState.activeTabId = tab.id;
+      if (tab.id !== appState.activeTabId) {
+        // Переход по ссылке в тексте меняет хеш → вкладку. Сначала фиксируем текст
+        // текущей вкладки, иначе он теряется/оказывается в другой.
+        flushPendingHistory();
+        syncCurrentTabContent();
+        appState.activeTabId = tab.id;
+      }
       return true;
     }
 
@@ -5412,6 +5417,8 @@
       _serializeToTab();
       const activeTab = getActiveTab();
       return {
+        docId: appState.currentDocId,
+        tabId: activeTab ? activeTab.id : appState.activeTabId,
         content: activeTab ? (activeTab.content || '') : '',
         drawOps: JSON.parse(JSON.stringify(drawOps || [])),
         drawLayerIndex: (activeTab && typeof activeTab.drawLayerIndex === 'number') ? activeTab.drawLayerIndex : -1
@@ -5494,18 +5501,37 @@
       }
     }
 
-    function globalUndo() {
-      if (globalHistoryIndex <= 0) return false;
-      globalHistoryIndex--;
-      restoreSnapshot(globalHistory[globalHistoryIndex]);
+    // История общая, но применять снапшот можно только к той вкладке/документу,
+    // где он создан. Иначе Ctrl+Z переносит текст одной вкладки в другую.
+    function snapshotBelongsToCurrent(snap) {
+      if (!snap) return false;
+      if (snap.docId && snap.docId !== appState.currentDocId) return false;
+      if (snap.tabId && snap.tabId !== appState.activeTabId) return false;
       return true;
     }
 
+    function globalUndo() {
+      while (globalHistoryIndex > 0) {
+        globalHistoryIndex--;
+        const snap = globalHistory[globalHistoryIndex];
+        if (snapshotBelongsToCurrent(snap)) {
+          restoreSnapshot(snap);
+          return true;
+        }
+      }
+      return false;
+    }
+
     function globalRedo() {
-      if (globalHistoryIndex >= globalHistory.length - 1) return false;
-      globalHistoryIndex++;
-      restoreSnapshot(globalHistory[globalHistoryIndex]);
-      return true;
+      while (globalHistoryIndex < globalHistory.length - 1) {
+        globalHistoryIndex++;
+        const snap = globalHistory[globalHistoryIndex];
+        if (snapshotBelongsToCurrent(snap)) {
+          restoreSnapshot(snap);
+          return true;
+        }
+      }
+      return false;
     }
 
     function histReset() {
@@ -6927,28 +6953,11 @@
     }
 
     editorEl.addEventListener('click', (e) => {
-      const anchor = e.target.closest('a');
-      if (anchor && editorEl.contains(anchor)) {
-        const href = anchor.getAttribute('href');
-        if (!href) return;
-        e.preventDefault();
-
-        // Ссылка внутри этого же документа на другую вкладку: просто переключаем вкладку.
-        try {
-          const linkUrl = new URL(href, window.location.href);
-          if (linkUrl.hash.startsWith('#doc=')) {
-            const params = new URLSearchParams(linkUrl.hash.slice(1));
-            const docId = params.get('doc') || '';
-            if (docId === appState.currentDocId) {
-              const tabId = params.get('tab') || '';
-              if (tabId && findTab(tabId)) switchTab(tabId);
-              return;
-            }
-          }
-        } catch (err) {}
-
-        window.open(href, '_blank', 'noopener,noreferrer');
-      }
+      const anchor = e.target && e.target.closest ? e.target.closest('a') : null;
+      if (!anchor || !editorEl.contains(anchor)) return;
+      // Ссылки в тексте больше никуда не ведут: ни открытия окон, ни смены вкладок, ни хеша.
+      e.preventDefault();
+      e.stopPropagation();
     });
 
     // =========================================================================
