@@ -1598,7 +1598,6 @@
       pagedView: false,
       imageResizeStepMm: 5,
       imageSizeAutocorrect: true,
-      pageWidthPercent: 100,
       spellUnderlines: true,
       customDictionary: [],
       ignoredWords: [],
@@ -1609,6 +1608,7 @@
           content: '',
           drawingDataUrl: '',
           maxPages: 1,
+          pageWidthPercent: 100,
           children: [],
           expanded: true
         }
@@ -1792,6 +1792,7 @@
         content: t.content || '',
         drawingDataUrl: t.drawingDataUrl || '',
         maxPages: t.maxPages || 1,
+        pageWidthPercent: Math.max(100, Math.min(200, Number(t.pageWidthPercent) || 100)),
         emoji: t.emoji || '',
         children: Array.isArray(t.children) ? t.children.map((child, childIdx) => normalizeRestoredTab(child, childIdx)) : [],
         expanded: t.expanded !== false
@@ -2159,6 +2160,8 @@
       syncDrawingCanvasSizeAndLoad(activeTab);
       ensureDocumentFirstLine();
       applyLayerStacking();
+      applyPageWidth();   // ширина страницы — свойство конкретной вкладки
+      updatePageWidthUI();
       syncCurrentTabContent();
       scheduleSpellHighlight();
     }
@@ -4084,7 +4087,6 @@
         pagedView: appState.pagedView,
         imageResizeStepMm: appState.imageResizeStepMm == null ? 5 : (appState.imageResizeStepMm || 0),
         imageSizeAutocorrect: appState.imageSizeAutocorrect !== false,
-        pageWidthPercent: Math.max(100, Math.min(200, Number(appState.pageWidthPercent) || 100)),
         spellUnderlines: appState.spellUnderlines !== false,
         customDictionary: Array.isArray(appState.customDictionary) ? appState.customDictionary : [],
         ignoredWords: Array.isArray(appState.ignoredWords) ? appState.ignoredWords : [],
@@ -4095,6 +4097,7 @@
             content: '',
             drawingDataUrl: '',
             maxPages: 1,
+            pageWidthPercent: 100,
             children: [],
             expanded: true
           }
@@ -4252,7 +4255,7 @@
         appState.docTitle = cleanTitle;
         appState.starred = false;
         appState.password = '';
-        appState.tabs = [{ id: 'tab-1', title: 'Основная', content: bodyHtml, drawingDataUrl: '', comments: [], maxPages: 1, children: [], expanded: true }];
+        appState.tabs = [{ id: 'tab-1', title: 'Основная', content: bodyHtml, drawingDataUrl: '', comments: [], maxPages: 1, pageWidthPercent: 100, children: [], expanded: true }];
         appState.activeTabId = 'tab-1';
         renderAll();
         updateDocumentAddressBar(appState.currentDocId);
@@ -6351,6 +6354,7 @@
         content: '',
         drawingDataUrl: '',
         maxPages: 1,
+        pageWidthPercent: 100,
         children: [],
         expanded: true
       });
@@ -7099,7 +7103,7 @@
 
     function applyPageWidth() {
       if (!editorEl) return;
-      const pct = Math.max(100, Math.min(200, Number(appState.pageWidthPercent) || 100));
+      const pct = getActivePageWidth();
       if (pct <= 100) {
         editorEl.style.width = '';
         editorEl.style.maxWidth = '';
@@ -7111,8 +7115,13 @@
       try { ensureSeamlessSheetExtension(); } catch (err) {}
     }
 
+    function getActivePageWidth() {
+      const tab = getActiveTab();
+      return Math.max(100, Math.min(200, Number(tab && tab.pageWidthPercent) || 100));
+    }
+
     function updatePageWidthUI() {
-      const pct = Math.max(100, Math.min(200, Number(appState.pageWidthPercent) || 100));
+      const pct = getActivePageWidth();
       const slider = document.getElementById('page-width-slider');
       if (slider) slider.value = String(pct);
       const val = document.getElementById('page-width-value');
@@ -7120,7 +7129,8 @@
     }
 
     function setPageWidth(value) {
-      appState.pageWidthPercent = Math.max(100, Math.min(200, Number(value) || 100));
+      const tab = getActiveTab();
+      if (tab) tab.pageWidthPercent = Math.max(100, Math.min(200, Number(value) || 100));
       applyPageWidth();
       updatePageWidthUI();
       scheduleSave();
