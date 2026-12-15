@@ -6955,9 +6955,12 @@
     editorEl.addEventListener('click', (e) => {
       const anchor = e.target && e.target.closest ? e.target.closest('a') : null;
       if (!anchor || !editorEl.contains(anchor)) return;
-      // Ссылки в тексте больше никуда не ведут: ни открытия окон, ни смены вкладок, ни хеша.
+      const href = anchor.getAttribute('href');
+      if (!href) return;
       e.preventDefault();
       e.stopPropagation();
+      // Всегда открываем новую вкладку браузера. Текущая вкладка и её текст не трогаем.
+      window.open(href, '_blank', 'noopener,noreferrer');
     });
 
     // =========================================================================
