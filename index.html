@@ -6955,8 +6955,28 @@
     editorEl.addEventListener('click', (e) => {
       const anchor = e.target && e.target.closest ? e.target.closest('a') : null;
       if (!anchor || !editorEl.contains(anchor)) return;
-      // Не.preventDefault: браузер сам откроет ссылку в новой вкладке и не сдвинет лист.
-      // Ставим target только на самой ссылке — текущая вкладка и её текст остаются на месте.
+      const href = anchor.getAttribute('href');
+      if (!href) return;
+
+      // Ссылка на вкладку ЭТОГО ЖЕ документа: переключаемся, предварительно зафиксировав текст.
+      try {
+        const linkUrl = new URL(href, window.location.href);
+        if (linkUrl.hash.startsWith('#doc=')) {
+          const params = new URLSearchParams(linkUrl.hash.slice(1));
+          const docId = params.get('doc') || '';
+          if (docId === appState.currentDocId) {
+            const tabId = params.get('tab') || '';
+            if (tabId && findTab(tabId)) {
+              e.preventDefault();
+              e.stopPropagation();
+              switchTab(tabId);
+              return;
+            }
+          }
+        }
+      } catch (err) {}
+
+      // Внешние ссылки: браузер сам откроет их в новой вкладке, лист не сдвинется.
       anchor.target = '_blank';
       anchor.rel = 'noopener noreferrer';
     });
