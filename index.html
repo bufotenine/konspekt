@@ -1006,25 +1006,9 @@
 
         <!-- Layers: manage the stacking order of all objects on the sheet -->
         <div id="toolbar-group-actions" class="flex items-center gap-1.5 absolute right-2.5 top-1/2 -translate-y-1/2 pl-2 bg-[#EDF2FA] z-10">
-          <div class="relative">
-            <button id="tb-page-width-btn" type="button" onmousedown="event.preventDefault()" onclick="togglePageWidthPanel(event)" title="Ширина страницы" class="tb-btn px-2.5">
-              <span class="material-symbols-outlined text-[16px]">swap_horiz</span>
-            </button>
-            <div id="page-width-panel" class="hidden absolute right-0 top-full mt-2 w-[260px] bg-white border border-[#E1E5EA] rounded-2xl shadow-xl z-50 p-3" onclick="event.stopPropagation()">
-              <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#444746] mb-2">Ширина страницы</div>
-              <input id="page-width-slider" type="range" min="100" max="200" step="5" value="100" oninput="setPageWidth(this.value)" class="w-full accent-[#0B57D0] cursor-pointer">
-              <div class="flex items-center justify-between mt-1.5 text-[12px] font-bold text-[#1F1F1F]">
-                <span>Обычная</span>
-                <span id="page-width-value">100%</span>
-                <span>×2</span>
-              </div>
-              <div class="flex items-center gap-1 mt-2">
-                <button type="button" onclick="setPageWidth(100)" class="flex-1 px-2 py-1 text-[11px] font-bold bg-[#F1F3F4] hover:bg-[#E1E5EA] text-[#444746] rounded-full cursor-pointer">100%</button>
-                <button type="button" onclick="setPageWidth(150)" class="flex-1 px-2 py-1 text-[11px] font-bold bg-[#F1F3F4] hover:bg-[#E1E5EA] text-[#444746] rounded-full cursor-pointer">150%</button>
-                <button type="button" onclick="setPageWidth(200)" class="flex-1 px-2 py-1 text-[11px] font-bold bg-[#F1F3F4] hover:bg-[#E1E5EA] text-[#444746] rounded-full cursor-pointer">200%</button>
-              </div>
-            </div>
-          </div>
+          <button id="tb-page-width-btn" type="button" onmousedown="event.preventDefault()" onclick="togglePageWidthPanel(event)" title="Ширина страницы" class="tb-btn px-2.5">
+            <span class="material-symbols-outlined text-[16px]">swap_horiz</span>
+          </button>
           <button id="tb-layers-btn" type="button" onmousedown="event.preventDefault()" onclick="toggleLayersPanel(event)" title="Слои" class="tb-btn gap-1.5 px-2.5 text-xs font-bold whitespace-nowrap">
             <span class="material-symbols-outlined text-[16px]">layers</span>
             <span>Слои</span>
@@ -1235,6 +1219,22 @@
   </div>
 
   <div id="app-toast" class="hidden fixed left-1/2 -translate-x-1/2 bottom-8 z-[130] bg-[#1F1F1F] text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg pointer-events-none max-w-[90vw] text-center"></div>
+
+  <!-- Ширина страницы: отдельный fixed-поповер под кнопкой на панели (не внутри тулбара) -->
+  <div id="page-width-panel" class="hidden fixed z-[70] w-[260px] bg-white border border-[#E1E5EA] rounded-2xl shadow-xl p-3" onclick="event.stopPropagation()">
+    <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#444746] mb-2">Ширина страницы</div>
+    <input id="page-width-slider" type="range" min="100" max="200" step="5" value="100" oninput="setPageWidth(this.value)" class="w-full accent-[#0B57D0] cursor-pointer">
+    <div class="flex items-center justify-between mt-1.5 text-[12px] font-bold text-[#1F1F1F]">
+      <span>Обычная</span>
+      <span id="page-width-value">100%</span>
+      <span>×2</span>
+    </div>
+    <div class="flex items-center gap-1 mt-2">
+      <button type="button" onclick="setPageWidth(100)" class="flex-1 px-2 py-1 text-[11px] font-bold bg-[#F1F3F4] hover:bg-[#E1E5EA] text-[#444746] rounded-full cursor-pointer">100%</button>
+      <button type="button" onclick="setPageWidth(150)" class="flex-1 px-2 py-1 text-[11px] font-bold bg-[#F1F3F4] hover:bg-[#E1E5EA] text-[#444746] rounded-full cursor-pointer">150%</button>
+      <button type="button" onclick="setPageWidth(200)" class="flex-1 px-2 py-1 text-[11px] font-bold bg-[#F1F3F4] hover:bg-[#E1E5EA] text-[#444746] rounded-full cursor-pointer">200%</button>
+    </div>
+  </div>
 
   <div id="layers-popover" class="hidden fixed bg-white border border-[#E1E5EA] rounded-2xl shadow-xl z-50 w-[300px] overflow-hidden" onclick="event.stopPropagation()">
     <div class="flex items-center justify-between px-3 pt-2.5 pb-1.5">
@@ -7126,6 +7126,22 @@
       scheduleSave();
     }
 
+    function positionPageWidthPanel() {
+      const panel = document.getElementById('page-width-panel');
+      const btn = document.getElementById('tb-page-width-btn');
+      if (!panel || !btn || panel.classList.contains('hidden')) return;
+      const r = btn.getBoundingClientRect();
+      const w = panel.offsetWidth || 260;
+      const h = panel.offsetHeight || 150;
+      let left = r.right - w;
+      let top = r.bottom + 8;
+      if (left < 8) left = 8;
+      if (left + w > window.innerWidth - 8) left = window.innerWidth - w - 8;
+      if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 8);
+      panel.style.left = `${left}px`;
+      panel.style.top = `${top}px`;
+    }
+
     function togglePageWidthPanel(e) {
       if (!e) return;
       e.preventDefault();
@@ -7133,8 +7149,13 @@
       const panel = document.getElementById('page-width-panel');
       if (!panel) return;
       updatePageWidthUI();
+      const willOpen = panel.classList.contains('hidden');
       panel.classList.toggle('hidden');
+      if (willOpen) positionPageWidthPanel();
     }
+
+    window.addEventListener('resize', positionPageWidthPanel);
+    window.addEventListener('scroll', positionPageWidthPanel, true);
 
     function togglePagedViewMode(enabled) {
       appState.pagedView = !!enabled;
