@@ -597,6 +597,7 @@
       cursor: col-resize !important;
       user-select: none !important;
     }
+    /* Вкладки в стиле Google Docs: ровные строки без «пилюль», 14px, обычный вес. */
     .tab-row {
       display: flex;
       align-items: center;
@@ -606,15 +607,16 @@
       margin-left: 0;
       margin-right: 0;
       padding: 7px 12px;
-      border-radius: 9999px;
-      font-size: 15px;
-      font-weight: 600;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 20px;
       cursor: pointer;
-      color: #444746;
+      color: #3C4043;
       transition: background-color 0.15s ease;
     }
     .tab-row:hover {
-      background-color: #E8EAED;
+      background-color: #F1F3F4;
     }
     .tab-row.active {
       background-color: var(--bg-pill-active);
@@ -622,16 +624,29 @@
     }
     .tab-row .tab-icon-btn {
       flex-shrink: 0;
-      flex-basis: 24px;
-      width: 24px;
-      height: 24px;
+      flex-basis: 20px;
+      width: 20px;
+      height: 20px;
       margin-left: 0;
       padding-left: 0;
+      font-size: 20px;
+      color: #5F6368;
     }
     .tab-row .tab-title-label {
       min-width: 0;
       margin-left: 0;
       padding-left: 0;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    /* Эмодзи строго по центру иконки, без съезда */
+    .tab-row .tab-icon-btn.emoji-font {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      line-height: 1;
+      padding: 0;
     }
     .tab-row.is-dragging {
       opacity: 0.55;
@@ -645,15 +660,15 @@
       margin-left: calc(18px * var(--tab-depth, 1));
       width: calc(100% - calc(18px * var(--tab-depth, 1)));
       font-size: 14px;
-      padding-top: 5px;
-      padding-bottom: 5px;
+      padding-top: 7px;
+      padding-bottom: 7px;
     }
     .tab-row-nested .tab-icon-btn {
-      flex-basis: 22px;
-      width: 22px;
-      height: 22px;
+      flex-basis: 20px;
+      width: 20px;
+      height: 20px;
     }
-    .tab-row-nested .tab-icon-btn.material-symbols-outlined { font-size: 16px; }
+    .tab-row-nested .tab-icon-btn.material-symbols-outlined { font-size: 20px; }
     .tab-row-nested .tab-title-label { font-size: 14px; }
     .tab-expand-btn {
       flex-shrink: 0;
@@ -664,7 +679,7 @@
       color: #444746;
     }
     .tab-drop-zone {
-      height: 7px;
+      height: 4px;
       margin-left: calc(18px * var(--tab-depth, 0));
       margin-right: 0;
       border-radius: 9999px;
@@ -1181,6 +1196,10 @@
   </div>
 
   <div id="tab-action-menu" class="hidden fixed bg-white border border-[#E1E5EA] rounded-xl shadow-xl z-[120] py-1 w-56" onclick="event.stopPropagation()">
+    <div id="tab-action-add-child" class="dropdown-option rounded-lg">
+      <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[18px]">add</span>Добавить вкладку</span>
+    </div>
+    <div class="border-t border-[#E1E5EA] my-1"></div>
     <div id="tab-action-rename" class="dropdown-option rounded-lg">
       <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[18px]">edit</span>Переименовать</span>
     </div>
@@ -5651,6 +5670,14 @@
       hideTabActionMenu();
     }
 
+    document.getElementById('tab-action-add-child')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const targetId = tabActionTargetId;
+      hideTabActionMenu();
+      addChildTab(targetId);
+    });
+
     document.getElementById('tab-action-rename')?.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -6295,6 +6322,27 @@
       });
     }
 
+    // Добавляем строку новой вкладки точечно, не пересоздавая десятки уже отрисованных строк.
+    function insertNewTabRow(tab, parentId, depth) {
+      const container = document.getElementById('tabs-list-container');
+      if (!container) { renderTabsList(); return; }
+      const pid = parentId || '';
+      const zones = Array.from(container.querySelectorAll('.tab-drop-zone')).filter(z => (z.dataset.parentId || '') === pid);
+      if (pid && zones.length === 0) { renderTabsList(); return; }   // свёрнутый родитель — перерисуем целиком
+      let ref = null;
+      if (zones.length) {
+        const last = zones[zones.length - 1];
+        ref = last.nextSibling;
+        last.remove();
+      }
+      const idx = Math.max(0, zones.length - 1);
+      const frag = document.createDocumentFragment();
+      appendTabDropZone(frag, pid || null, idx, depth);
+      appendTabRow(frag, tab, depth);
+      appendTabDropZone(frag, pid || null, idx + 1, depth);
+      container.insertBefore(frag, ref);
+    }
+
     function renderTabsList() {
       const container = document.getElementById('tabs-list-container');
       if (!container) return;
@@ -6339,7 +6387,7 @@
       const input = document.createElement('input');
       input.type = 'text';
       input.value = tab.title;
-      input.className = 'bg-white text-[#1F1F1F] text-[15px] font-semibold px-1.5 py-0.5 rounded border border-[#0B57D0] outline-none w-full';
+      input.className = 'bg-white text-[#1F1F1F] text-[14px] font-medium px-1.5 py-0.5 rounded border border-[#0B57D0] outline-none w-full';
       try { input.style.fontSize = window.getComputedStyle(row).fontSize; } catch (err) {}   // такой же размер, как у обычной / вложенной вкладки
       label.replaceWith(input);
       input.focus();
@@ -6377,23 +6425,56 @@
       updateDocumentAddressBar(appState.currentDocId, appState.activeTabId);
     }
 
-    function addNewTab() {
-      hideImageResizeOverlay();
-      syncCurrentTabContent();
-      const newId = 'tab-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
-      appState.tabs.push({
-        id: newId,
-        title: `Вкладка ${getAllTabs().length + 1}`,
-        content: '',
+    function makeFreshTab(id, title) {
+      return {
+        id,
+        title,
+        content: '<p><br></p>',
         drawingDataUrl: '',
         maxPages: 1,
         pageWidthPercent: 100,
         children: [],
         expanded: true
-      });
+      };
+    }
+
+    function addNewTab() {
+      hideImageResizeOverlay();
+      syncCurrentTabContent();
+      const newId = 'tab-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+      const tab = makeFreshTab(newId, `Вкладка ${getAllTabs().length + 1}`);
+      appState.tabs.push(tab);
       appState.activeTabId = newId;
       drawUndoStack = [];
-      renderAll();
+      // Лёгкий путь: не пересоздаём весь список вкладок.
+      renderEditorForActiveTab();
+      insertNewTabRow(tab, null, 0);
+      updateActiveTabRowClass();
+      updateDocumentAddressBar(appState.currentDocId, newId);
+      scheduleSave();
+    }
+
+    // Новая вкладка ВНУТРИ той, у которой нажали « ⋮ ».
+    function addChildTab(parentId) {
+      const parent = findTab(parentId);
+      if (!parent) return;
+      hideImageResizeOverlay();
+      syncCurrentTabContent();
+      const container = document.getElementById('tabs-list-container');
+      const parentRow = container && container.querySelector(`.tab-row[data-tab-id="${CSS.escape ? CSS.escape(parentId) : parentId}"]`);
+      const depth = parentRow ? (parseInt(parentRow.dataset.depth || '0', 10) + 1) : 1;
+      parent.expanded = true;
+      if (!Array.isArray(parent.children)) parent.children = [];
+      const newId = 'tab-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+      const tab = makeFreshTab(newId, `Вкладка ${getAllTabs().length + 1}`);
+      parent.children.push(tab);
+      appState.activeTabId = newId;
+      drawUndoStack = [];
+      renderEditorForActiveTab();
+      insertNewTabRow(tab, parent.id, depth);
+      updateActiveTabRowClass();
+      updateDocumentAddressBar(appState.currentDocId, newId);
+      scheduleSave();
     }
 
     function removeTabFromTree(list, tabId) {
