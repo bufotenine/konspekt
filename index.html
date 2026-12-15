@@ -6955,12 +6955,10 @@
     editorEl.addEventListener('click', (e) => {
       const anchor = e.target && e.target.closest ? e.target.closest('a') : null;
       if (!anchor || !editorEl.contains(anchor)) return;
-      const href = anchor.getAttribute('href');
-      if (!href) return;
-      e.preventDefault();
-      e.stopPropagation();
-      // Всегда открываем новую вкладку браузера. Текущая вкладка и её текст не трогаем.
-      window.open(href, '_blank', 'noopener,noreferrer');
+      // Не.preventDefault: браузер сам откроет ссылку в новой вкладке и не сдвинет лист.
+      // Ставим target только на самой ссылке — текущая вкладка и её текст остаются на месте.
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
     });
 
     // =========================================================================
