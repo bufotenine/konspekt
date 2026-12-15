@@ -334,9 +334,12 @@
     #document-sheet h2 { font-size: 17pt; font-weight: 700; margin: 10px 0 4px; line-height: 1.3; }
     #document-sheet h3 { font-size: 14pt; font-weight: 700; margin: 8px 0 4px; line-height: 1.35; }
     #document-sheet p { margin: 0 0 6px; }
-    #document-sheet ul { list-style-type: disc; padding-left: 28px; margin: 4px 0 8px; }
-    #document-sheet ol { list-style-type: decimal; padding-left: 28px; margin: 4px 0 8px; }
+    #document-sheet ul, #document-sheet ul ul, #document-sheet ul ol ul { list-style-type: disc !important; padding-left: 28px; margin: 4px 0 8px; }
+    #document-sheet ol, #document-sheet ol ol { list-style-type: decimal !important; padding-left: 28px; margin: 4px 0 8px; }
     #document-sheet li { margin-bottom: 2px; }
+    /* Все точки маркированного списка одинакового размера и цвета, включая вложенные. */
+    #document-sheet li::marker { font-size: 1em !important; color: #1F1F1F !important; }
+    #document-sheet ul li::marker { content: "• " !important; }
     #document-sheet a { color: #0B57D0; text-decoration: underline; cursor: pointer; }
     /* Таблицы: постоянные тёмные границы, статичные размеры ячеек, текст может выходить за рамки */
     #document-sheet table {
@@ -6504,11 +6507,22 @@
       syncCurrentTabContent();
     }
 
+    function normalizeListStructure() {
+      // Chrome оборачивает новый список в <p>, из-за чего маркеры наследуют разный размер.
+      Array.from(editorEl.querySelectorAll('p > ul, p > ol, div > ul, div > ol')).forEach(list => {
+        const wrapper = list.parentElement;
+        if (wrapper && wrapper.parentElement === editorEl && !wrapper.getAttribute('style')) {
+          wrapper.replaceWith(list);
+        }
+      });
+    }
+
     function execCmd(cmd, value = null) {
       if (cmd === 'undo') { globalUndo(); return; }
       if (cmd === 'redo') { globalRedo(); return; }
-      editorEl.focus();
+      try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
       document.execCommand(cmd, false, value);
+      if (cmd === 'insertUnorderedList' || cmd === 'insertOrderedList') normalizeListStructure();
       updateToolbarActiveStates();
       syncCurrentTabContent();
       updateStatisticsDisplay();
