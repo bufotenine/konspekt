@@ -795,19 +795,6 @@
                   <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">save</span>Сохранить</span>
                   <span class="shortcut">Ctrl+S</span>
                 </div>
-                <div id="stats-menu-row" class="dropdown-option" onmouseenter="showStatsSubmenu()" onmouseleave="hideStatsSubmenuDelayed()">
-                  <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">analytics</span>Статистика</span>
-                  <span id="stats-arrow-trigger" class="material-symbols-outlined text-[18px] text-[#747775]">chevron_right</span>
-                  <!-- Submenu: По всему документу / По конкретной вкладке -->
-                  <div id="stats-submenu" class="submenu-panel" onmouseenter="showStatsSubmenu()" onmouseleave="hideStatsSubmenuDelayed()" onclick="event.stopPropagation()">
-                    <div class="dropdown-option" onclick="openStatsModal('doc')">
-                      <span>По всему документу</span>
-                    </div>
-                    <div class="dropdown-option" onclick="openStatsModal('tab')">
-                      <span>По конкретной вкладке</span>
-                    </div>
-                  </div>
-                </div>
                 <div class="border-t border-[#E1E5EA] my-1"></div>
                 <div id="menu-password-option" class="dropdown-option" onclick="handlePasswordMenuAction()">
                   <span class="flex items-center gap-2.5">
@@ -833,9 +820,22 @@
                   <span>Подчёркивать ошибки:</span>
                   <input id="view-spell-checkbox" type="checkbox" checked onchange="toggleSpellUnderlines(this.checked)" class="accent-[#0B57D0] w-4 h-4 cursor-pointer">
                 </label>
-                <div id="view-resize-step-btn" class="dropdown-option relative" onmouseenter="openResizeStepMenu(event)" onclick="openResizeStepMenu(event)">
-                  <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[18px] text-[#0B57D0]">straighten</span>Изменение размера</span>
+                <div id="view-resize-step-btn" class="dropdown-option relative" onclick="openResizeStepMenu(event)">
+                  <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[18px]">straighten</span>Изменение размера</span>
                   <span class="material-symbols-outlined text-[18px] text-[#747775]">chevron_right</span>
+                </div>
+                <div id="stats-menu-row" class="dropdown-option">
+                  <span class="flex items-center gap-2.5"><span class="material-symbols-outlined">analytics</span>Статистика</span>
+                  <span id="stats-arrow-trigger" class="material-symbols-outlined text-[18px] text-[#747775]">chevron_right</span>
+                  <!-- Submenu: По всему документу / По конкретной вкладке -->
+                  <div id="stats-submenu" class="submenu-panel" onclick="event.stopPropagation()">
+                    <div class="dropdown-option" onclick="openStatsModal('doc')">
+                      <span>По всему документу</span>
+                    </div>
+                    <div class="dropdown-option" onclick="openStatsModal('tab')">
+                      <span>По конкретной вкладке</span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -843,12 +843,12 @@
             <div class="relative menu-group">
               <div id="menu-insert-btn" class="menu-item-btn" onclick="toggleInsertMenu(event)">Вставка</div>
               <div id="menu-insert" class="dropdown-panel">
-                <div class="dropdown-option" onclick="openTablePicker()" onmouseenter="openTablePicker()">
+                <div id="menu-insert-table-btn" class="dropdown-option" onclick="openTablePicker()">
                   <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[#0B57D0]">grid_view</span>Таблица</span>
                   <span class="material-symbols-outlined text-[18px] text-[#747775]">chevron_right</span>
                 </div>
                 <div class="border-t border-[#E1E5EA] my-1"></div>
-                <div class="dropdown-option" onclick="openSymbolsMenu()" onmouseenter="openSymbolsMenu()">
+                <div id="menu-insert-symbols-btn" class="dropdown-option" onclick="openSymbolsMenu()">
                   <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[#0B57D0]">insert_emoticon</span>Символы</span>
                   <span class="material-symbols-outlined text-[18px] text-[#747775]">chevron_right</span>
                 </div>
@@ -1439,6 +1439,10 @@
           <span class="text-[#444746]">Страницы</span>
           <span id="modal-stat-pages" class="font-bold text-[#1F1F1F]">1</span>
         </div>
+        <div id="modal-stat-tabs-row" class="py-2.5 flex justify-between">
+          <span class="text-[#444746]">Вкладки</span>
+          <span id="modal-stat-tabs" class="font-bold text-[#1F1F1F]">1</span>
+        </div>
         <div class="py-2.5 flex justify-between">
           <span class="text-[#444746]">Слова</span>
           <span id="modal-stat-words" class="font-bold text-[#1F1F1F]">1</span>
@@ -1716,6 +1720,7 @@
       setupTactileButtonFeedback();
       setupSidebarResize();
       await loadDocumentFromUrlHash();
+      initTabVisitHistory();
       // Нативные подчёркивания отключаем только когда рисуем свои через Highlight API.
       editorEl.spellcheck = !spellSupportsHighlight;
       scheduleSpellHighlight();
@@ -3964,6 +3969,10 @@
       document.getElementById('modal-stat-words').textContent = stats.words;
       document.getElementById('modal-stat-chars').textContent = stats.chars;
       document.getElementById('modal-stat-chars-nospace').textContent = stats.charsNoSpace;
+      const tabsRow = document.getElementById('modal-stat-tabs-row');
+      if (tabsRow) tabsRow.classList.toggle('hidden', scope !== 'doc');
+      const tabsVal = document.getElementById('modal-stat-tabs');
+      if (tabsVal) tabsVal.textContent = getAllTabs().length;
 
       const pinnedCard = document.getElementById('pinned-stats-card');
       if (appState.statsPinned) {
@@ -4484,6 +4493,7 @@
         flushPendingHistory();
         syncCurrentTabContent();
         appState.activeTabId = tab.id;
+        recordTabVisit(tab.id);
       }
       return true;
     }
@@ -4673,18 +4683,24 @@
         const keyChar = (e.key || '').toLowerCase();
         const isUndoKey = keyCode === 'KeyZ' || keyChar === 'z' || keyChar === 'я';
         const isRedoKey = keyCode === 'KeyY' || keyChar === 'y' || keyChar === 'н';
-        if ((e.ctrlKey || e.metaKey) && isUndoKey) {
+        if ((e.ctrlKey || e.metaKey) && isUndoKey && !e.shiftKey) {
           e.preventDefault();
-          flushPendingHistory();   // зафиксировать незакоммиченный ввод перед отменой
-          if (e.shiftKey) { globalRedo(); } else { globalUndo(); }
+          // Сначала переход к предыдущей вкладке; если истории переходов нет — обычная отмена.
+          if (navigateTabHistory(-1)) return;
+          flushPendingHistory();
+          globalUndo();
           return;
         }
-        if ((e.ctrlKey || e.metaKey) && isRedoKey) {
+        if (((e.ctrlKey || e.metaKey) && (isRedoKey || (isUndoKey && e.shiftKey)))) {
           e.preventDefault();
+          if (navigateTabHistory(1)) return;
           flushPendingHistory();
           globalRedo();
           return;
         }
+        // Стрелки назад/вперед: навигация по вкладкам с фиксацией текста в каждой.
+        if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); navigateTabHistory(-1); return; }
+        if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); navigateTabHistory(1); return; }
         if (e.key === 'Escape') {
           closeAllDropdowns();
           closeAllModals();
@@ -6404,7 +6420,7 @@
         newLabel.className = 'tab-title-label truncate';
         newLabel.textContent = tab.title;
         if (input.parentNode) input.parentNode.replaceChild(newLabel, input);
-        scheduleEditFlush();
+        // Имя вкладки лежит в appState — сериализация листа не нужна.
         scheduleSave();
       };
       input.onblur = () => finish(true);
@@ -6420,12 +6436,40 @@
       };
     }
 
-    function switchTab(tabId) {
+    // История переходов по вкладкам ( ctrl+z / ctrl+y, Alt+← / Alt+→ ).
+    let tabVisitHistory = [];
+    let tabVisitIndex = -1;
+
+    function initTabVisitHistory() {
+      tabVisitHistory = [appState.activeTabId];
+      tabVisitIndex = 0;
+    }
+
+    function recordTabVisit(tabId) {
+      if (!tabId || tabId === tabVisitHistory[tabVisitIndex]) return;
+      tabVisitHistory = tabVisitHistory.slice(0, tabVisitIndex + 1);
+      tabVisitHistory.push(tabId);
+      if (tabVisitHistory.length > 100) tabVisitHistory.shift();
+      tabVisitIndex = tabVisitHistory.length - 1;
+    }
+
+    function navigateTabHistory(delta) {
+      const next = tabVisitIndex + delta;
+      if (next < 0 || next >= tabVisitHistory.length) return false;
+      const id = tabVisitHistory[next];
+      if (!findTab(id)) return false;
+      tabVisitIndex = next;
+      switchTab(id, false);   // без записи в историю — иначе зацикливание
+      return true;
+    }
+
+    function switchTab(tabId, recordHistory = true) {
       if (tabId === appState.activeTabId) return;
       hideImageResizeOverlay();
       hideTabActionMenu();
       syncCurrentTabContent();
       appState.activeTabId = tabId;
+      if (recordHistory) recordTabVisit(tabId);
       drawUndoStack = [];
       // Не пересоздаём 70+ строк вкладок: меняем только лист и класс активной строки.
       renderEditorForActiveTab();
@@ -6502,8 +6546,11 @@
       if (getAllTabs().length <= 1) return;
       try { _serializeToTab(); } catch (err) {}
       removeTabFromTree(appState.tabs, tabId);
+      tabVisitHistory = tabVisitHistory.filter(id => id !== tabId);
+      tabVisitIndex = Math.max(-1, Math.min(tabVisitIndex, tabVisitHistory.length - 1));
       if (!findTab(appState.activeTabId)) {
         appState.activeTabId = getAllTabs()[0]?.id || 'tab-1';
+        recordTabVisit(appState.activeTabId);
       }
       renderAll();
       scheduleSave();
@@ -7234,11 +7281,42 @@
 
     document.getElementById('resize-step-slider')?.addEventListener('input', (e) => setImageResizeStep(e.target.value));
 
-    // Единая логика подменю: открываются вправо, родитель остается,
-    // при уходе мыши подменю закрывается, клик вне закрывает оба.
-    document.getElementById('resize-step-menu')?.addEventListener('mouseleave', hideResizeStepMenu);
-    document.getElementById('table-picker-menu')?.addEventListener('mouseleave', hideTablePicker);
-    document.getElementById('symbols-menu')?.addEventListener('mouseleave', hideSymbolsMenu);
+    // Единая логика для ВСЕХ кнопок с треугольником:
+    // подменю открыто, только пока мышь на кнопке или на самом подменю.
+    let flyoutHideTimer = null;
+    const flyoutRegistry = [];   // { menuId, hideFn }
+    function cancelFlyoutHide() { clearTimeout(flyoutHideTimer); }
+    function queueFlyoutHide(hideFn, delay = 180) {
+      clearTimeout(flyoutHideTimer);
+      flyoutHideTimer = setTimeout(() => { flyoutHideTimer = null; hideFn(); }, delay);
+    }
+    // При наведении на любую другую кнопку с треугольником предыдущее подменю закрывается сразу.
+    function hideOtherFlyouts(exceptMenuId) {
+      cancelFlyoutHide();
+      flyoutRegistry.forEach(f => { if (f.menuId !== exceptMenuId) f.hideFn(); });
+    }
+    function bindFlyoutHover(triggerId, menuId, openFn, hideFn) {
+      const trigger = document.getElementById(triggerId);
+      const menu = document.getElementById(menuId);
+      if (!trigger || !menu) return;
+      flyoutRegistry.push({ menuId, hideFn });
+      trigger.addEventListener('mouseenter', () => {
+        hideOtherFlyouts(menuId);
+        cancelFlyoutHide();
+        openFn();
+      });
+      trigger.addEventListener('mouseleave', () => queueFlyoutHide(hideFn));
+      menu.addEventListener('mouseenter', cancelFlyoutHide);
+      menu.addEventListener('mouseleave', () => queueFlyoutHide(hideFn, 120));
+    }
+    bindFlyoutHover('view-resize-step-btn', 'resize-step-menu', () => openResizeStepMenu({ currentTarget: document.getElementById('view-resize-step-btn'), preventDefault(){}, stopPropagation(){} }), hideResizeStepMenu);
+    bindFlyoutHover('stats-menu-row', 'stats-submenu', showStatsSubmenu, hideStatsSubmenu);
+    bindFlyoutHover('menu-insert-table-btn', 'table-picker-menu', openTablePicker, hideTablePicker);
+    bindFlyoutHover('menu-insert-symbols-btn', 'symbols-menu', openSymbolsMenu, hideSymbolsMenu);
+
+    function hideStatsSubmenu() {
+      document.getElementById('stats-submenu')?.classList.remove('show');
+    }
 
     function toggleSizeAutocorrect(enabled) {
       appState.imageSizeAutocorrect = !!enabled;
