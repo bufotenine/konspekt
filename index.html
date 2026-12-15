@@ -3207,9 +3207,13 @@
       }
 
       if (action === 'link') {
-        editorEl.focus();
+        const scrollArea = document.getElementById('editor-scroll-area');
+        const st = scrollArea ? scrollArea.scrollTop : 0;
+        const sl = scrollArea ? scrollArea.scrollLeft : 0;
+        try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
         restoreSavedSelection();
         openInsertLinkModal();
+        if (scrollArea) { scrollArea.scrollTop = st; scrollArea.scrollLeft = sl; }
       }
     }
 
@@ -6838,13 +6842,23 @@
         urlVal = 'https://' + urlVal;
       }
 
-      editorEl.focus();
+      // Фиксируем прокрутку: фокус редактора и восстановление выделения могут унести лист наверх.
+      const scrollArea = document.getElementById('editor-scroll-area');
+      const savedScrollTop = scrollArea ? scrollArea.scrollTop : 0;
+      const savedScrollLeft = scrollArea ? scrollArea.scrollLeft : 0;
+
+      try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
       restoreSavedSelection();
 
       const label = textVal || savedSelectedText || urlVal;
       const aHtml = `<a href="${escapeHtml(urlVal)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
       insertHtmlAtSelection(aHtml);
       closeAllModals();
+
+      if (scrollArea) {
+        scrollArea.scrollTop = savedScrollTop;
+        scrollArea.scrollLeft = savedScrollLeft;
+      }
     }
 
     function handleLinkModalEnter(e) {
