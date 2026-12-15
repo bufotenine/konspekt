@@ -384,6 +384,7 @@
     }
     #document-sheet img.selected-doc-img {
       box-shadow: 0 0 0 2px #0B57D0;
+      transition: none;   /* без анимации tени при каждом движении во время ресайза */
     }
 
     .emoji-font {
@@ -1005,6 +1006,25 @@
 
         <!-- Layers: manage the stacking order of all objects on the sheet -->
         <div id="toolbar-group-actions" class="flex items-center gap-1.5 absolute right-2.5 top-1/2 -translate-y-1/2 pl-2 bg-[#EDF2FA] z-10">
+          <div class="relative">
+            <button id="tb-page-width-btn" type="button" onmousedown="event.preventDefault()" onclick="togglePageWidthPanel(event)" title="Ширина страницы" class="tb-btn px-2.5">
+              <span class="material-symbols-outlined text-[16px]">swap_horiz</span>
+            </button>
+            <div id="page-width-panel" class="hidden absolute right-0 top-full mt-2 w-[260px] bg-white border border-[#E1E5EA] rounded-2xl shadow-xl z-50 p-3" onclick="event.stopPropagation()">
+              <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#444746] mb-2">Ширина страницы</div>
+              <input id="page-width-slider" type="range" min="100" max="200" step="5" value="100" oninput="setPageWidth(this.value)" class="w-full accent-[#0B57D0] cursor-pointer">
+              <div class="flex items-center justify-between mt-1.5 text-[12px] font-bold text-[#1F1F1F]">
+                <span>Обычная</span>
+                <span id="page-width-value">100%</span>
+                <span>×2</span>
+              </div>
+              <div class="flex items-center gap-1 mt-2">
+                <button type="button" onclick="setPageWidth(100)" class="flex-1 px-2 py-1 text-[11px] font-bold bg-[#F1F3F4] hover:bg-[#E1E5EA] text-[#444746] rounded-full cursor-pointer">100%</button>
+                <button type="button" onclick="setPageWidth(150)" class="flex-1 px-2 py-1 text-[11px] font-bold bg-[#F1F3F4] hover:bg-[#E1E5EA] text-[#444746] rounded-full cursor-pointer">150%</button>
+                <button type="button" onclick="setPageWidth(200)" class="flex-1 px-2 py-1 text-[11px] font-bold bg-[#F1F3F4] hover:bg-[#E1E5EA] text-[#444746] rounded-full cursor-pointer">200%</button>
+              </div>
+            </div>
+          </div>
           <button id="tb-layers-btn" type="button" onmousedown="event.preventDefault()" onclick="toggleLayersPanel(event)" title="Слои" class="tb-btn gap-1.5 px-2.5 text-xs font-bold whitespace-nowrap">
             <span class="material-symbols-outlined text-[16px]">layers</span>
             <span>Слои</span>
@@ -1578,6 +1598,7 @@
       pagedView: false,
       imageResizeStepMm: 5,
       imageSizeAutocorrect: true,
+      pageWidthPercent: 100,
       spellUnderlines: true,
       customDictionary: [],
       ignoredWords: [],
@@ -2119,6 +2140,42 @@
       titleInputEl.style.width = `${width}px`;
     }
 
+    // Только содержимое листа — без пересоздания списка вкладок.
+    function renderEditorForActiveTab() {
+      const activeTab = getActiveTab();
+      if (!activeTab || !editorEl) return;
+      const canvasEl = drawCanvas;
+      if (canvasEl && canvasEl.parentNode === editorEl) canvasEl.remove();
+      if (editorEl.innerHTML !== activeTab.content) {
+        editorEl.innerHTML = activeTab.content || '';
+      }
+      if (canvasEl) {
+        const layerNodes = getLayerElements();
+        const savedIdx = typeof activeTab.drawLayerIndex === 'number' ? activeTab.drawLayerIndex : layerNodes.length;
+        const target = layerNodes[Math.max(0, Math.min(savedIdx, layerNodes.length))];
+        if (target) editorEl.insertBefore(canvasEl, target);
+        else editorEl.appendChild(canvasEl);
+      }
+      syncDrawingCanvasSizeAndLoad(activeTab);
+      ensureDocumentFirstLine();
+      applyLayerStacking();
+      syncCurrentTabContent();
+      scheduleSpellHighlight();
+    }
+
+    function updateActiveTabRowClass() {
+      const container = document.getElementById('tabs-list-container');
+      if (!container) return;
+      container.querySelectorAll('.tab-row').forEach(row => {
+        const isActive = row.dataset.tabId === appState.activeTabId;
+        row.classList.toggle('active', isActive);
+        row.querySelectorAll('.tab-icon-btn').forEach(icon => {
+          icon.classList.toggle('text-[#0B57D0]', isActive);
+          icon.classList.toggle('text-[#444746]', !isActive && !icon.classList.contains('emoji-font'));
+        });
+      });
+    }
+
     function renderAll() {
       resetImageMoveHistory();
       syncDocumentBrowserTitle();
@@ -2170,27 +2227,7 @@
       applySidebarWidth(appState.sidebarWidth || 340, false);
       renderTabsList();
 
-      const activeTab = getActiveTab();
-      if (activeTab && editorEl) {
-        // Canvas рисунка - живой элемент, который нельзя терять при перерисовке innerHTML
-        const canvasEl = drawCanvas;
-        if (canvasEl && canvasEl.parentNode === editorEl) canvasEl.remove();
-        if (editorEl.innerHTML !== activeTab.content) {
-          editorEl.innerHTML = activeTab.content || '';
-        }
-        if (canvasEl) {
-          const layerNodes = getLayerElements();
-          const savedIdx = typeof activeTab.drawLayerIndex === 'number' ? activeTab.drawLayerIndex : layerNodes.length;
-          const target = layerNodes[Math.max(0, Math.min(savedIdx, layerNodes.length))];
-          if (target) editorEl.insertBefore(canvasEl, target);
-          else editorEl.appendChild(canvasEl);
-        }
-        syncDrawingCanvasSizeAndLoad(activeTab);
-        ensureDocumentFirstLine();   // первая строка на пустом листе + каретка на месте
-        applyLayerStacking();
-        syncCurrentTabContent();
-        scheduleSpellHighlight();   // подчёркивания после смены вкладки/перерисовки
-      }
+      renderEditorForActiveTab();
 
       const pageCheckbox = document.getElementById('view-pages-checkbox');
       if (pageCheckbox) pageCheckbox.checked = !!appState.pagedView;
@@ -2204,6 +2241,8 @@
         el.removeAttribute('data-pasted-image-row');
       });
       updateResizeStepUI();
+      updatePageWidthUI();
+      applyPageWidth();
       applyPagedViewMode();
 
       renderAvatar();
@@ -3348,6 +3387,7 @@
         hideTabEmojiPicker();
         hideTabIconMenu();
         hideLayersPanel();
+        document.getElementById('page-width-panel')?.classList.add('hidden');
         document.getElementById('text-color-popover')?.classList.add('hidden');
         document.getElementById('bg-color-popover')?.classList.add('hidden');
         document.getElementById('brush-popover')?.classList.add('hidden');
@@ -4044,6 +4084,7 @@
         pagedView: appState.pagedView,
         imageResizeStepMm: appState.imageResizeStepMm == null ? 5 : (appState.imageResizeStepMm || 0),
         imageSizeAutocorrect: appState.imageSizeAutocorrect !== false,
+        pageWidthPercent: Math.max(100, Math.min(200, Number(appState.pageWidthPercent) || 100)),
         spellUnderlines: appState.spellUnderlines !== false,
         customDictionary: Array.isArray(appState.customDictionary) ? appState.customDictionary : [],
         ignoredWords: Array.isArray(appState.ignoredWords) ? appState.ignoredWords : [],
@@ -5355,6 +5396,7 @@
     let globalHistory = [];
     let globalHistoryIndex = -1;
     let historySuspended = false;
+    const historySerialized = new WeakMap();
 
     function captureSnapshot() {
       _serializeToTab();
@@ -5375,12 +5417,10 @@
       let serialized;
       try { serialized = JSON.stringify(snap); } catch (err) { return; }
       const last = globalHistory[globalHistoryIndex];
-      if (last) {
-        let lastSerialized = '';
-        try { lastSerialized = JSON.stringify(last); } catch (err) {}
-        if (lastSerialized === serialized) return;
-      }
+      // Раньше здесь был второй JSON.stringify(last) — на больших документах это дорого.
+      if (last && historySerialized.get(last) === serialized) return;
       globalHistory = globalHistory.slice(0, globalHistoryIndex + 1);
+      historySerialized.set(snap, serialized);
       globalHistory.push(snap);
       if (globalHistory.length > 100) globalHistory.shift();
       globalHistoryIndex = globalHistory.length - 1;
@@ -6294,7 +6334,10 @@
       syncCurrentTabContent();
       appState.activeTabId = tabId;
       drawUndoStack = [];
-      renderAll();
+      // Не пересоздаём 70+ строк вкладок: меняем только лист и класс активной строки.
+      renderEditorForActiveTab();
+      updateActiveTabRowClass();
+      updateStatisticsDisplay();
       updateDocumentAddressBar(appState.currentDocId, appState.activeTabId);
     }
 
@@ -7054,6 +7097,45 @@
       scheduleSave();
     }
 
+    function applyPageWidth() {
+      if (!editorEl) return;
+      const pct = Math.max(100, Math.min(200, Number(appState.pageWidthPercent) || 100));
+      if (pct <= 100) {
+        editorEl.style.width = '';
+        editorEl.style.maxWidth = '';
+      } else {
+        editorEl.style.width = `${Math.round(816 * pct / 100)}px`;
+        editorEl.style.maxWidth = 'none';
+      }
+      try { syncDrawingCanvasSizeAndLoad(getActiveTab()); } catch (err) {}
+      try { ensureSeamlessSheetExtension(); } catch (err) {}
+    }
+
+    function updatePageWidthUI() {
+      const pct = Math.max(100, Math.min(200, Number(appState.pageWidthPercent) || 100));
+      const slider = document.getElementById('page-width-slider');
+      if (slider) slider.value = String(pct);
+      const val = document.getElementById('page-width-value');
+      if (val) val.textContent = `${pct}%`;
+    }
+
+    function setPageWidth(value) {
+      appState.pageWidthPercent = Math.max(100, Math.min(200, Number(value) || 100));
+      applyPageWidth();
+      updatePageWidthUI();
+      scheduleSave();
+    }
+
+    function togglePageWidthPanel(e) {
+      if (!e) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const panel = document.getElementById('page-width-panel');
+      if (!panel) return;
+      updatePageWidthUI();
+      panel.classList.toggle('hidden');
+    }
+
     function togglePagedViewMode(enabled) {
       appState.pagedView = !!enabled;
       applyPagedViewMode();
@@ -7697,7 +7779,8 @@
             if (moved) {
               isInteractingWithImage = false;
               updateImageResizeOverlay();
-              syncCurrentTabContent();
+              scheduleEditFlush();   // сериализация больших base64 — после окончания взаимодействия
+              scheduleSave();
               const changes = [];
               dragStartPositions.forEach(st => {
                 if (!editorEl.contains(st.el)) return;
@@ -7838,7 +7921,8 @@
             isInteractingWithImage = false;
             hideSizeSnapGuides();
             updateImageResizeOverlay();
-            syncCurrentTabContent();
+            scheduleEditFlush();   // не тормозим отпускание handles на больших изображениях
+            scheduleSave();
           };
 
           window.addEventListener('mousemove', onMove);
