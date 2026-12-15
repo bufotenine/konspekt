@@ -6976,9 +6976,16 @@
         }
       } catch (err) {}
 
-      // Внешние ссылки: браузер сам откроет их в новой вкладке, лист не сдвинется.
+      // Внешние ссылки: в contenteditable браузер сам не переходит — открываем явно.
       anchor.target = '_blank';
       anchor.rel = 'noopener noreferrer';
+      const scrollArea = document.getElementById('editor-scroll-area');
+      const st = scrollArea ? scrollArea.scrollTop : 0;
+      const sl = scrollArea ? scrollArea.scrollLeft : 0;
+      e.preventDefault();
+      e.stopPropagation();
+      window.open(href, '_blank', 'noopener,noreferrer');
+      if (scrollArea) { scrollArea.scrollTop = st; scrollArea.scrollLeft = sl; }
     });
 
     // =========================================================================
