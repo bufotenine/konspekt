@@ -348,7 +348,10 @@
     #document-sheet p { margin: 0 0 6px; }
     #document-sheet ul, #document-sheet ul ul, #document-sheet ul ol ul { list-style-type: disc !important; padding-left: 28px; margin: 4px 0 8px; }
     #document-sheet ol, #document-sheet ol ol { list-style-type: decimal !important; padding-left: 28px; margin: 4px 0 8px; }
-    #document-sheet li { margin-bottom: 2px; }
+    #document-sheet ul, #document-sheet ol, #document-sheet li {
+      margin-bottom: 2px;
+      font-weight: 400;   /* список не делает текст жирным */
+    }
     /* Все точки маркированного списка одинакового размера и цвета, включая вложенные. */
     #document-sheet li::marker { font-size: 1em !important; color: #1F1F1F !important; }
     #document-sheet ul li::marker { content: "• " !important; }
@@ -1027,10 +1030,10 @@
         <div class="h-4 w-[1px] bg-[#C4C7C5] mx-1.5 shrink-0"></div>
 
         <!-- Lists -->
-        <button id="btn-ul" class="tb-btn" onmousedown="event.preventDefault()" onclick="execCmd('insertUnorderedList')" title="Маркированный список">
+        <button id="btn-ul" class="tb-btn" onmousedown="event.preventDefault()" onclick="setListType('ul')" title="Маркированный список">
           <span class="material-symbols-outlined">format_list_bulleted</span>
         </button>
-        <button id="btn-ol" class="tb-btn" onmousedown="event.preventDefault()" onclick="execCmd('insertOrderedList')" title="Нумерованный список">
+        <button id="btn-ol" class="tb-btn" onmousedown="event.preventDefault()" onclick="setListType('ol')" title="Нумерованный список">
           <span class="material-symbols-outlined">format_list_numbered</span>
         </button>
 
@@ -4706,15 +4709,12 @@
         const isRedoKey = keyCode === 'KeyY' || keyChar === 'y' || keyChar === 'н';
         if ((e.ctrlKey || e.metaKey) && isUndoKey && !e.shiftKey) {
           e.preventDefault();
-          // Сначала переход к предыдущей вкладке; если истории переходов нет — обычная отмена.
-          if (navigateTabHistory(-1)) return;
           flushPendingHistory();
-          globalUndo();
+          globalUndo();   // только отмена действий с текстом, без смены вкладок
           return;
         }
-        if (((e.ctrlKey || e.metaKey) && (isRedoKey || (isUndoKey && e.shiftKey)))) {
+        if ((e.ctrlKey || e.metaKey) && (isRedoKey || (isUndoKey && e.shiftKey))) {
           e.preventDefault();
-          if (navigateTabHistory(1)) return;
           flushPendingHistory();
           globalRedo();
           return;
@@ -6684,6 +6684,13 @@
     function normalizeColorToHex(color) {
       if (!color) return '';
       let s = String(color).trim();
+      // Chromium отдаёт foreColor десятичным числом (например 3090999) — конвертируем в HEX.
+      if (/^\d+$/.test(s)) {
+        const n = parseInt(s, 10);
+        if (Number.isFinite(n) && n >= 0 && n <= 0xFFFFFF) {
+          return ('#' + (n & 0xFFFFFF).toString(16).padStart(6, '0')).toUpperCase();
+        }
+      }
       if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
       if (/^#[0-9a-fA-F]{3}$/.test(s)) {
         return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
@@ -6708,6 +6715,11 @@
           const hex = normalizeColorToHex(v);
           if (hex) return hex;
         } catch (err) {}
+        const node = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+        if (node && editorEl.contains(node)) {
+          const hex = normalizeColorToHex(window.getComputedStyle(node).color);
+          if (hex) return hex;
+        }
       }
       return '#1F1F1F';
     }
@@ -6824,6 +6836,69 @@
       });
     }
 
+    function getSelectionList() {
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !editorEl.contains(sel.anchorNode)) return null;
+      const node = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+      return node && node.closest ? node.closest('ul, ol') : null;
+    }
+
+    // Переключение типа списка: старые точки/цифры заменяются на новый тип,
+    // а не создаётся вложенный список. Повторное нажатие снимает список.
+    function setListType(type) {
+      const target = type === 'ol' ? 'ol' : 'ul';
+      const sel = window.getSelection();
+      const savedRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null;
+      try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
+      const list = getSelectionList();
+      // Всегда работаем с внешним списком: после Tab внутри вложенного списка
+      // нужно заменить ВСЕ маркеры, а не только внутренний уровень.
+      let rootList = list;
+      while (rootList && rootList.parentElement && /^(UL|OL)$/.test(rootList.parentElement.tagName)) {
+        rootList = rootList.parentElement;
+      }
+      let caretAlreadySet = false;
+      if (!list) {
+        document.execCommand(target === 'ol' ? 'insertOrderedList' : 'insertUnorderedList');
+      } else if (rootList.tagName.toLowerCase() === target) {
+        // Повторное нажатие снимает список целиком: выделяем все пункты и togglim.
+        const whole = document.createRange();
+        whole.selectNodeContents(rootList);
+        try {
+          sel.removeAllRanges();
+          sel.addRange(whole);
+          document.execCommand(target === 'ol' ? 'insertOrderedList' : 'insertUnorderedList');
+        } catch (err) {}
+      } else {
+        const lists = [rootList].concat(Array.from(rootList.querySelectorAll('ul, ol')));
+        let mainReplacement = null;
+        lists.forEach(l => {
+          if (l.tagName.toLowerCase() === target) return;
+          const replacement = document.createElement(target);
+          Array.from(l.attributes).forEach(a => replacement.setAttribute(a.name, a.value));
+          while (l.firstChild) replacement.appendChild(l.firstChild);
+          l.replaceWith(replacement);
+          if (l === rootList) mainReplacement = replacement;
+        });
+        // После замены тега выделение может сброситься — ставим каретку в начало пункта.
+        const firstLi = mainReplacement && mainReplacement.querySelector('li');
+        if (firstLi) {
+          const r = document.createRange();
+          r.setStart(firstLi.firstChild || firstLi, 0);
+          r.collapse(true);
+          try { sel.removeAllRanges(); sel.addRange(r); } catch (err) {}
+          caretAlreadySet = true;
+        }
+      }
+      normalizeListStructure();
+      syncCurrentTabContent();
+      if (savedRange && !caretAlreadySet) {
+        try { sel.removeAllRanges(); sel.addRange(savedRange); } catch (err) {}
+      }
+      updateToolbarActiveStates();
+      scheduleSave();
+    }
+
     function updateToolbarActiveStates() {
       const sel = window.getSelection();
       if (!sel || !editorEl.contains(sel.anchorNode)) return;
@@ -6835,9 +6910,13 @@
         ['btn-align-left', 'justifyLeft'],
         ['btn-align-center', 'justifyCenter'],
         ['btn-align-right', 'justifyRight'],
-        ['btn-ul', 'insertUnorderedList'],
-        ['btn-ol', 'insertOrderedList']
       ];
+
+      // Активна ровно одна кнопка списка — в зависимости от реального типа списка под курсором.
+      const activeList = getSelectionList();
+      const listTag = activeList ? activeList.tagName.toLowerCase() : '';
+      document.getElementById('btn-ul')?.classList.toggle('active', listTag === 'ul');
+      document.getElementById('btn-ol')?.classList.toggle('active', listTag === 'ol');
 
       states.forEach(([id, cmd]) => {
         const el = document.getElementById(id);
@@ -6859,6 +6938,8 @@
           }
         }
       }
+      // Полоса на кнопке цвета всегда показывает реальный цвет текста под курсором.
+      syncTextColorButtons(queryCurrentSelectionColor());
     }
 
     // =========================================================================
@@ -7204,7 +7285,29 @@
       editorEl.addEventListener('keydown', (e) => {
         if (e.key === 'Tab') {
           e.preventDefault();
-          document.execCommand('insertHTML', false, '&nbsp;&nbsp;&nbsp;&nbsp;');
+          const sel = window.getSelection();
+          const anchor = sel && sel.anchorNode;
+          const el = anchor && anchor.nodeType === 3 ? anchor.parentElement : anchor;
+          if (el && el.closest && el.closest('li')) {
+            // В списке Tab/Shift+Tab меняет уровень вложенности — маркер едет вместе с текстом.
+            document.execCommand(e.shiftKey ? 'outdent' : 'indent');
+          } else {
+            // Один символ (em space): backspace удаляет отступ за одно нажатие.
+            document.execCommand('insertText', false, '\u2003');
+          }
+          scheduleEditFlush();
+          scheduleSave();
+          return;
+        }
+        if (e.key === 'Enter' && !e.shiftKey) {
+          const sel = window.getSelection();
+          const anchor = sel && sel.anchorNode;
+          const el = anchor && anchor.nodeType === 3 ? anchor.parentElement : anchor;
+          if (el && el.closest && el.closest('li')) return;   // в списке не трогаем выравнивание
+          // Новая строка после центрированного текста начинается с левого края.
+          setTimeout(() => {
+            try { document.execCommand('justifyLeft'); } catch (err) {}
+          }, 0);
         }
       });
     }
