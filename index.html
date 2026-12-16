@@ -96,6 +96,12 @@
     .tb-btn:active, .menu-item-btn:active, #toggle-sidebar-btn:active, #star-btn:active, button:active {
       transform: scale(0.95);
     }
+    /* Любая интерактивная кнопка темнеет при нажатии — отклик есть всегда. */
+    button:active, .tb-btn:active, .menu-item-btn:active, .dropdown-option:active,
+    .tab-row:active, .tab-icon-btn:active, .tab-more-btn:active, .tab-expand-btn:active,
+    [role="button"]:active {
+      filter: brightness(0.88);
+    }
     .is-clicked-pop {
       animation: buttonPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
@@ -847,7 +853,7 @@
             </div>
 
             <div class="relative menu-group">
-              <div id="menu-insert-btn" class="menu-item-btn" onclick="toggleInsertMenu(event)">Вставка</div>
+              <div id="menu-insert-btn" class="menu-item-btn" onmousedown="event.preventDefault(); saveCurrentSelection();" onclick="toggleInsertMenu(event)">Вставка</div>
               <div id="menu-insert" class="dropdown-panel">
                 <div id="menu-insert-table-btn" class="dropdown-option" onclick="openTablePicker()">
                   <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[#0B57D0]">grid_view</span>Таблица</span>
@@ -1750,13 +1756,14 @@
     }
 
     function setupTactileButtonFeedback() {
+      // Capture-фаза: отклик срабатывает даже если обработчик кнопки зовёт stopPropagation().
       document.addEventListener('click', (e) => {
-        const btn = e.target && e.target.closest ? e.target.closest('button, .tb-btn, .menu-item-btn') : null;
+        const btn = e.target && e.target.closest ? e.target.closest('button, .tb-btn, .menu-item-btn, .dropdown-option, .tab-row, .tab-icon-btn, .tab-more-btn, .tab-expand-btn, [role="button"]') : null;
         if (!btn) return;
         btn.classList.remove('is-clicked-pop');
         void btn.offsetWidth;
         btn.classList.add('is-clicked-pop');
-      });
+      }, true);
     }
 
     // =========================================================================
@@ -3465,6 +3472,7 @@
 
     function toggleInsertMenu(event) {
       if (event) event.stopPropagation();
+      saveCurrentSelection();   // удержать каретку, пока меню забирает фокус
       const menu = document.getElementById('menu-insert');
       const btn = document.getElementById('menu-insert-btn');
       const wasOpen = menu.classList.contains('show');
@@ -3577,6 +3585,7 @@
     }
 
     function openEmojiPicker() {
+      saveCurrentSelection();
       hideSymbolsMenu();
       // Reuse the tab emoji picker UI but target the editor
       const pop = document.getElementById('tab-emoji-popover');
@@ -3600,6 +3609,8 @@
     selectTabEmoji = function(emoji) {
       const pop = document.getElementById('tab-emoji-popover');
       if (pop && pop.dataset.insertTarget === 'editor') {
+        try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
+        restoreSavedSelection();
         insertHtmlAtSelection(emoji);
         // Меню с эмодзи не закрывается после вставки; закрытие - крестик или клик снаружи
         return;
@@ -3619,6 +3630,7 @@
     const SYMBOL_ORDER = ['all'];
 
     function openSymbolsDialog() {
+      saveCurrentSelection();
       hideSymbolsMenu();
       const dlg = document.getElementById('symbols-dialog');
       if (!dlg) return;
@@ -3693,6 +3705,8 @@
 
     function insertSelectedSymbol() {
       if (!selectedSymbol) return;
+      try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
+      restoreSavedSelection();
       addToRecentSymbols(selectedSymbol);
       // Символы вроде < > & " ' вставляем как текст, а не как HTML-разметку
       insertHtmlAtSelection(escapeHtml(selectedSymbol));
@@ -5903,9 +5917,24 @@
       } catch (err) {}
     }
 
+    const EMOJI_PASTE_RE = /\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*/gu;
+    function extractFirstEmoji(text) {
+      const found = String(text || '').match(EMOJI_PASTE_RE);
+      return found ? found[0] : null;
+    }
+    function handleTabEmojiPaste(e) {
+      const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+      const emoji = extractFirstEmoji(text);
+      if (!emoji) return;   // обычный текст — как поисковая строка
+      e.preventDefault();
+      e.stopPropagation();
+      selectTabEmoji(emoji);
+    }
+
     const tabEmojiSearchInput = document.getElementById('tab-emoji-search-input');
     const tabEmojiSearchClear = document.getElementById('tab-emoji-search-clear');
     if (tabEmojiSearchInput) {
+      tabEmojiSearchInput.addEventListener('paste', handleTabEmojiPaste);
       tabEmojiSearchInput.addEventListener('input', () => {
         tabEmojiSearchQuery = tabEmojiSearchInput.value || '';
         setEmojiSearchLanguage(detectEmojiSearchLanguageFromText(tabEmojiSearchQuery));
@@ -5921,6 +5950,8 @@
         }
       });
     }
+    document.getElementById('tab-emoji-popover')?.addEventListener('paste', handleTabEmojiPaste);
+
     if (tabEmojiSearchClear) {
       tabEmojiSearchClear.addEventListener('click', (e) => {
         e.stopPropagation();
