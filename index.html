@@ -980,13 +980,13 @@
         <div class="h-4 w-[1px] bg-[#C4C7C5] mx-1.5 shrink-0"></div>
 
         <!-- Bold, Italic, Underline, Text Color, Highlight Color -->
-        <button id="btn-bold" class="tb-btn" onmousedown="event.preventDefault()" onclick="execCmd('bold')" title="Полужирный (Ctrl+B)">
+        <button id="btn-bold" class="tb-btn" onmousedown="event.preventDefault(); saveCurrentSelection();" onclick="execCmd('bold')" title="Полужирный (Ctrl+B)">
           <span class="material-symbols-outlined">format_bold</span>
         </button>
-        <button id="btn-italic" class="tb-btn" onmousedown="event.preventDefault()" onclick="execCmd('italic')" title="Курсив (Ctrl+I)">
+        <button id="btn-italic" class="tb-btn" onmousedown="event.preventDefault(); saveCurrentSelection();" onclick="execCmd('italic')" title="Курсив (Ctrl+I)">
           <span class="material-symbols-outlined">format_italic</span>
         </button>
-        <button id="btn-underline" class="tb-btn" onmousedown="event.preventDefault()" onclick="execCmd('underline')" title="Подчёркнутый (Ctrl+U)">
+        <button id="btn-underline" class="tb-btn" onmousedown="event.preventDefault(); saveCurrentSelection();" onclick="execCmd('underline')" title="Подчёркнутый (Ctrl+U)">
           <span class="material-symbols-outlined">format_underlined</span>
         </button>
 
@@ -6758,6 +6758,14 @@
     function execCmd(cmd, value = null) {
       if (cmd === 'undo') { globalUndo(); return; }
       if (cmd === 'redo') { globalRedo(); return; }
+      // Если выделение потерялось при клике по кнопке — возвращаем точно сохранённые границы,
+      // чтобы жирным/курсивом стал только выделенный фрагмент, а не весь абзац/список.
+      const sel = window.getSelection();
+      const hasExactSelection = sel && !sel.isCollapsed && sel.rangeCount > 0 &&
+        editorEl.contains(sel.anchorNode) && editorEl.contains(sel.focusNode);
+      if (!hasExactSelection && savedSelectionRange && !savedSelectionRange.collapsed) {
+        try { sel.removeAllRanges(); sel.addRange(savedSelectionRange.cloneRange()); } catch (err) {}
+      }
       try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
       document.execCommand(cmd, false, value);
       if (cmd === 'insertUnorderedList' || cmd === 'insertOrderedList') normalizeListStructure();
@@ -6935,6 +6943,20 @@
           const sizeInput = document.getElementById('font-size-input');
           if (sizeInput && document.activeElement !== sizeInput) {
             sizeInput.value = pt;
+          }
+
+          // Выпадающий список шрифта показывает реальный шрифт текста под курсором.
+          const fontSel = document.getElementById('font-family-select');
+          if (fontSel && document.activeElement !== fontSel) {
+            const cleanName = v => String(v || '').replace(/['"]/g, '').trim().toLowerCase();
+            let cmdFont = '';
+            try { cmdFont = document.queryCommandValue('fontName') || ''; } catch (err) {}
+            let match = Array.from(fontSel.options).find(o => cleanName(o.value) === cleanName(cmdFont));
+            if (!match) {
+              const fam = (computed.fontFamily || '').split(',')[0];
+              match = Array.from(fontSel.options).find(o => cleanName(o.value) === cleanName(fam));
+            }
+            if (match) fontSel.value = match.value;
           }
         }
       }
@@ -7298,6 +7320,32 @@
           scheduleEditFlush();
           scheduleSave();
           return;
+        }
+        if (e.key === 'Backspace') {
+          const sel = window.getSelection();
+          const anchor = sel && sel.anchorNode;
+          const el = anchor && anchor.nodeType === 3 ? anchor.parentElement : anchor;
+          const li = el && el.closest ? el.closest('li') : null;
+          // На пустой новой строке списка убираем только этот пункт — остальной список жив.
+          if (li && sel.isCollapsed && !li.querySelector('ul, ol') && !li.textContent.trim()) {
+            e.preventDefault();
+            const prev = li.previousElementSibling;
+            const list = li.parentElement;
+            li.remove();
+            if (list && !list.children.length) list.remove();
+            const target = prev && prev.nodeType === 1 ? (prev.querySelector('li:last-child') || prev) : null;
+            if (target) {
+              const r = document.createRange();
+              const last = target.lastChild;
+              if (last && last.nodeType === 3) r.setStart(last, last.textContent.length);
+              else r.selectNodeContents(target);
+              r.collapse(false);
+              try { sel.removeAllRanges(); sel.addRange(r); } catch (err) {}
+            }
+            scheduleEditFlush();
+            scheduleSave();
+            return;
+          }
         }
         if (e.key === 'Enter' && !e.shiftKey) {
           const sel = window.getSelection();
