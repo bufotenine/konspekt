@@ -354,7 +354,6 @@
     }
     /* Все точки маркированного списка одинакового размера и цвета, включая вложенные. */
     #document-sheet li::marker { font-size: 1em !important; color: #1F1F1F !important; }
-    #document-sheet ul li::marker { content: "• " !important; }
     #document-sheet a { color: #0B57D0; text-decoration: underline; cursor: pointer; }
     /* Таблицы: постоянные тёмные границы, статичные размеры ячеек, текст может выходить за рамки */
     #document-sheet table {
@@ -6851,58 +6850,41 @@
       return node && node.closest ? node.closest('ul, ol') : null;
     }
 
-    // Переключение типа списка: старые точки/цифры заменяются на новый тип,
-    // а не создаётся вложенный список. Повторное нажатие снимает список.
-    function setListType(type) {
-      const target = type === 'ol' ? 'ol' : 'ul';
+    // Маркер меняется только у текущей строки (или точно у границ выделения).
+    // Для изменения всего списка нужно выделить его целиком.
+    function effectiveListMarker(li) {
+      if (li && li.style.listStyleType) return li.style.listStyleType;
+      const list = li && li.parentElement;
+      if (!list) return '';
+      return getComputedStyle(list).listStyleType || (list.tagName.toLowerCase() === 'ol' ? 'decimal' : 'disc');
+    }
+
+    function getTargetListItems() {
       const sel = window.getSelection();
-      const savedRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null;
+      if (!sel || !sel.rangeCount || !editorEl.contains(sel.anchorNode)) return [];
+      const anchor = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+      if (sel.isCollapsed) {
+        const li = anchor && anchor.closest ? anchor.closest('li') : null;
+        return li ? [li] : [];
+      }
+      const range = sel.getRangeAt(0);
+      return Array.from(editorEl.querySelectorAll('li')).filter(li => {
+        try { return range.intersectsNode(li); } catch (err) { return false; }
+      });
+    }
+
+    function setListType(type) {
+      const marker = type === 'ol' ? 'decimal' : 'disc';
+      const items = getTargetListItems();
       try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
-      const list = getSelectionList();
-      // Всегда работаем с внешним списком: после Tab внутри вложенного списка
-      // нужно заменить ВСЕ маркеры, а не только внутренний уровень.
-      let rootList = list;
-      while (rootList && rootList.parentElement && /^(UL|OL)$/.test(rootList.parentElement.tagName)) {
-        rootList = rootList.parentElement;
-      }
-      let caretAlreadySet = false;
-      if (!list) {
-        document.execCommand(target === 'ol' ? 'insertOrderedList' : 'insertUnorderedList');
-      } else if (rootList.tagName.toLowerCase() === target) {
-        // Повторное нажатие снимает список целиком: выделяем все пункты и togglim.
-        const whole = document.createRange();
-        whole.selectNodeContents(rootList);
-        try {
-          sel.removeAllRanges();
-          sel.addRange(whole);
-          document.execCommand(target === 'ol' ? 'insertOrderedList' : 'insertUnorderedList');
-        } catch (err) {}
+      if (!items.length) {
+        document.execCommand(type === 'ol' ? 'insertOrderedList' : 'insertUnorderedList');
+        normalizeListStructure();
       } else {
-        const lists = [rootList].concat(Array.from(rootList.querySelectorAll('ul, ol')));
-        let mainReplacement = null;
-        lists.forEach(l => {
-          if (l.tagName.toLowerCase() === target) return;
-          const replacement = document.createElement(target);
-          Array.from(l.attributes).forEach(a => replacement.setAttribute(a.name, a.value));
-          while (l.firstChild) replacement.appendChild(l.firstChild);
-          l.replaceWith(replacement);
-          if (l === rootList) mainReplacement = replacement;
-        });
-        // После замены тега выделение может сброситься — ставим каретку в начало пункта.
-        const firstLi = mainReplacement && mainReplacement.querySelector('li');
-        if (firstLi) {
-          const r = document.createRange();
-          r.setStart(firstLi.firstChild || firstLi, 0);
-          r.collapse(true);
-          try { sel.removeAllRanges(); sel.addRange(r); } catch (err) {}
-          caretAlreadySet = true;
-        }
+        const already = items.every(li => effectiveListMarker(li) === marker);
+        items.forEach(li => { li.style.listStyleType = already ? 'none' : marker; });
       }
-      normalizeListStructure();
       syncCurrentTabContent();
-      if (savedRange && !caretAlreadySet) {
-        try { sel.removeAllRanges(); sel.addRange(savedRange); } catch (err) {}
-      }
       updateToolbarActiveStates();
       scheduleSave();
     }
@@ -6920,11 +6902,12 @@
         ['btn-align-right', 'justifyRight'],
       ];
 
-      // Активна ровно одна кнопка списка — в зависимости от реального типа списка под курсором.
-      const activeList = getSelectionList();
-      const listTag = activeList ? activeList.tagName.toLowerCase() : '';
-      document.getElementById('btn-ul')?.classList.toggle('active', listTag === 'ul');
-      document.getElementById('btn-ol')?.classList.toggle('active', listTag === 'ol');
+      // Активна ровно одна кнопка — по маркеру конкретной строки/выделения.
+      const anchorNode = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+      const currentLi = anchorNode && anchorNode.closest ? anchorNode.closest('li') : null;
+      const marker = currentLi ? effectiveListMarker(currentLi) : '';
+      document.getElementById('btn-ul')?.classList.toggle('active', marker === 'disc');
+      document.getElementById('btn-ol')?.classList.toggle('active', marker === 'decimal');
 
       states.forEach(([id, cmd]) => {
         const el = document.getElementById(id);
@@ -7304,6 +7287,36 @@
         scheduleSpellHighlight();
       });
 
+      // Клик по краевым полям листа не должен оставлять каретку у самого края.
+      editorEl.addEventListener('mousedown', (e) => {
+        if (e.target !== editorEl) return;
+        const rect = editorEl.getBoundingClientRect();
+        const cs = getComputedStyle(editorEl);
+        const padL = parseFloat(cs.paddingLeft) || 0;
+        const padR = parseFloat(cs.paddingRight) || 0;
+        const padT = parseFloat(cs.paddingTop) || 0;
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        if (x >= padL && x <= rect.width - padR && y >= padT) return;
+        e.preventDefault();
+        const walker = document.createTreeWalker(editorEl, NodeFilter.SHOW_TEXT);
+        let first = null, last = null, node;
+        while ((node = walker.nextNode())) {
+          if (!node.textContent.trim()) continue;
+          if (!first) first = node;
+          last = node;
+        }
+        const target = y < rect.height / 2 ? first : last;
+        if (target) {
+          const r = document.createRange();
+          r.setStart(target, 0);
+          r.collapse(true);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+      });
+
       editorEl.addEventListener('keydown', (e) => {
         if (e.key === 'Tab') {
           e.preventDefault();
@@ -7329,19 +7342,20 @@
           // На пустой новой строке списка убираем только этот пункт — остальной список жив.
           if (li && sel.isCollapsed && !li.querySelector('ul, ol') && !li.textContent.trim()) {
             e.preventDefault();
-            const prev = li.previousElementSibling;
             const list = li.parentElement;
+            const afterList = list ? list.nextSibling : li.nextSibling;
+            const parent = list && list.parentElement ? list.parentElement : editorEl;
+            // Пустой пункт просто превращается в обычную строку на том же месте —
+            // каретка остаётся здесь, а не прыгает в строку наверх.
+            const paragraph = document.createElement('p');
+            paragraph.innerHTML = '<br>';
             li.remove();
             if (list && !list.children.length) list.remove();
-            const target = prev && prev.nodeType === 1 ? (prev.querySelector('li:last-child') || prev) : null;
-            if (target) {
-              const r = document.createRange();
-              const last = target.lastChild;
-              if (last && last.nodeType === 3) r.setStart(last, last.textContent.length);
-              else r.selectNodeContents(target);
-              r.collapse(false);
-              try { sel.removeAllRanges(); sel.addRange(r); } catch (err) {}
-            }
+            parent.insertBefore(paragraph, afterList && afterList.parentNode === parent ? afterList : null);
+            const r = document.createRange();
+            r.setStart(paragraph, 0);
+            r.collapse(true);
+            try { sel.removeAllRanges(); sel.addRange(r); } catch (err) {}
             scheduleEditFlush();
             scheduleSave();
             return;
