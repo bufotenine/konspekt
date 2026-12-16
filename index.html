@@ -1758,7 +1758,7 @@
     function setupTactileButtonFeedback() {
       // Capture-фаза: отклик срабатывает даже если обработчик кнопки зовёт stopPropagation().
       document.addEventListener('click', (e) => {
-        const btn = e.target && e.target.closest ? e.target.closest('button, .tb-btn, .menu-item-btn, .dropdown-option, .tab-row, .tab-icon-btn, .tab-more-btn, .tab-expand-btn, [role="button"]') : null;
+        const btn = e.target && e.target.closest ? e.target.closest('button, .tb-btn, .menu-item-btn') : null;
         if (!btn) return;
         btn.classList.remove('is-clicked-pop');
         void btn.offsetWidth;
@@ -5673,6 +5673,9 @@
       hideTabIconMenu();
       hideEditorContextMenu();
       menu.classList.remove('hidden');
+      // Не измерять кнопку во время анимации нажатия — иначе меню «дёргается».
+      anchorEl.classList.remove('is-clicked-pop');
+      anchorEl.style.transform = '';
       const rect = anchorEl.getBoundingClientRect();
       const width = menu.offsetWidth || 224;
       const height = menu.offsetHeight || 120;
@@ -6505,6 +6508,21 @@
       return true;
     }
 
+    // Переход по ссылке в тексте: только открыть вкладку. Текст остаётся в своей вкладке,
+    // никакой истории правок и(saved selection) не трогаем.
+    function switchTabFromLink(tabId) {
+      if (!tabId || !findTab(tabId) || tabId === appState.activeTabId) return;
+      try { _serializeToTab(); } catch (err) {}
+      if (editFlushTimer) { clearTimeout(editFlushTimer); editFlushTimer = null; }
+      appState.activeTabId = tabId;
+      recordTabVisit(tabId);
+      drawUndoStack = [];
+      renderEditorForActiveTab();
+      updateActiveTabRowClass();
+      updateDocumentAddressBar(appState.currentDocId, tabId);
+      scheduleSave();
+    }
+
     function switchTab(tabId, recordHistory = true) {
       if (tabId === appState.activeTabId) return;
       hideImageResizeOverlay();
@@ -7148,7 +7166,7 @@
             if (tabId && findTab(tabId)) {
               e.preventDefault();
               e.stopPropagation();
-              switchTab(tabId);
+              switchTabFromLink(tabId);
               return;
             }
           }
