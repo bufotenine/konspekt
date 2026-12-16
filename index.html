@@ -2181,7 +2181,7 @@
     }
 
     // Только содержимое листа — без пересоздания списка вкладок.
-    function renderEditorForActiveTab() {
+    function renderEditorForActiveTab(skipSync = false) {
       const activeTab = getActiveTab();
       if (!activeTab || !editorEl) return;
       const canvasEl = drawCanvas;
@@ -2202,7 +2202,7 @@
       applyPageWidth();   // ширина страницы — свойство конкретной вкладки
       updatePageWidthUI();
       applyPagedViewMode();
-      syncCurrentTabContent();
+      if (!skipSync) syncCurrentTabContent();
       scheduleSpellHighlight();
     }
 
@@ -6517,7 +6517,7 @@
       appState.activeTabId = tabId;
       recordTabVisit(tabId);
       drawUndoStack = [];
-      renderEditorForActiveTab();
+      renderEditorForActiveTab(true);   // текст уже сохранён в switchTab — не сериализуем дважды
       updateActiveTabRowClass();
       updateDocumentAddressBar(appState.currentDocId, tabId);
       scheduleSave();
@@ -6527,12 +6527,15 @@
       if (tabId === appState.activeTabId) return;
       hideImageResizeOverlay();
       hideTabActionMenu();
-      syncCurrentTabContent();
+      // При переключении не делаем тяжёлый histCommit: текст сохраняем напрямую.
+      // Незакоммиченный ввод перед отменой фиксирует flushPendingHistory().
+      if (editFlushTimer) flushPendingHistory();
+      else { try { _serializeToTab(); } catch (err) {} }
       appState.activeTabId = tabId;
       if (recordHistory) recordTabVisit(tabId);
       drawUndoStack = [];
       // Не пересоздаём 70+ строк вкладок: меняем только лист и класс активной строки.
-      renderEditorForActiveTab();
+      renderEditorForActiveTab(true);   // вторая сериализация больших изображений не нужна
       updateActiveTabRowClass();
       updateStatisticsDisplay();
       updateDocumentAddressBar(appState.currentDocId, appState.activeTabId);
