@@ -306,22 +306,28 @@
       background-size: 100% 1080px;
     }
 
+    /* Перенос строки, пересекающей границу страницы */
+    .page-line-break {
+      display: block;
+      width: 100%;
+      pointer-events: none;
+    }
+
+    /* Разрыв страницы: серая полоса 24px + верхний отступ 72px следующей страницы.
+       Поверхность непрозрачная и перекрывает текст, попавший в эту зону:
+       видимый текст продолжается уже на следующей странице с тем же отступом. */
     .page-break-gap {
       position: absolute;
       left: 0;
       right: 0;
-      height: 24px;
-      background: #F8F9FA;
-      border-top: 1px solid #E0E3E7;
-      border-bottom: 1px solid #E0E3E7;
+      height: 96px;
+      z-index: 9998;   /* выше слоёв, которым applyLayerStacking даёт z-index 1..N */
+      background: linear-gradient(to bottom,
+        #E1E5EA 0, #E1E5EA 1px,
+        #F8F9FA 1px, #F8F9FA 23px,
+        #E1E5EA 23px, #E1E5EA 24px,
+        #FFFFFF 24px, #FFFFFF 96px);
       pointer-events: none;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 10px;
-      font-weight: 700;
-      color: #80868B;
-      letter-spacing: 0.04em;
     }
 
     #document-sheet:empty::before {
@@ -2188,6 +2194,7 @@
       applyLayerStacking();
       applyPageWidth();   // ширина страницы — свойство конкретной вкладки
       updatePageWidthUI();
+      applyPagedViewMode();
       syncCurrentTabContent();
       scheduleSpellHighlight();
     }
@@ -5424,7 +5431,10 @@
         const canvasLayerIndex = canvasInEditor ? getLayerElements().indexOf(canvasEl) : -1;
         const canvasNextSibling = canvasInEditor ? canvasEl.nextSibling : null;
         if (canvasInEditor) canvasEl.remove();
-        activeTab.content = editorEl.innerHTML;
+        // Служебные разрывы страниц в контент не пишем — они пересоздаются при рендере.
+        activeTab.content = editorEl.innerHTML
+          .replace(/<div[^>]*data-page-break-overlay="1"[^>]*><\/div>/gi, '')
+          .replace(/<span[^>]*data-page-line-break="1"[^>]*><\/span>/gi, '');
         if (canvasLayerIndex >= 0) activeTab.drawLayerIndex = canvasLayerIndex;
         if (canvasInEditor) {
           if (canvasNextSibling && canvasNextSibling.parentNode === editorEl) editorEl.insertBefore(canvasEl, canvasNextSibling);
@@ -5489,6 +5499,7 @@
         histCommit();                  // одна сериализация + история, Без повторного scheduleSave
         updateStatisticsDisplay();
         ensureSeamlessSheetExtension();
+        updatePageBreaks();
         // Сохранение уже запущено лёгким debounce в обработчике ввода — здесь не дублируем.
       }, 400);
     }
@@ -7406,6 +7417,59 @@
       scheduleSave();
     }
 
+    const PAGE_HEIGHT_PX = 1080;
+    const PAGE_BOTTOM_PAD_PX = 24;
+
+    // Разрывы — непрозрачные накладки поверх зоны «серый зазор + верхний отступ».
+    // Текст под ними не виден, поэтому видимый текст продолжается на следующей странице
+    // с тем же отступом. Содержимое документа при этом не меняется и не сдвигается.
+    function updatePageBreaks() {
+      if (!editorEl) return;
+      editorEl.querySelectorAll('.page-break-gap[data-page-break-overlay], .page-line-break[data-page-line-break]').forEach(el => el.remove());
+      if (!appState.pagedView) return;
+
+      // Сначала переносим строку, попавшую на границу, целиком на следующую страницу.
+      const editorTop = editorEl.getBoundingClientRect().top;
+      const candidates = Array.from(editorEl.querySelectorAll('p, div, li, span, a, h1, h2, h3, h4, img')).filter(el =>
+        el.id !== 'drawing-canvas' &&
+        !el.classList.contains('page-break-gap') &&
+        !el.classList.contains('page-line-break')
+      );
+      const moved = [];
+      candidates.forEach(el => {
+        let r;
+        try { r = el.getBoundingClientRect(); } catch (err) { return; }
+        if (!r.height || r.height > 120) return;
+        const top = r.top - editorTop;
+        const bottom = r.bottom - editorTop;
+        const page = Math.floor(top / PAGE_HEIGHT_PX);
+        const gapStart = page * PAGE_HEIGHT_PX + PAGE_HEIGHT_PX - PAGE_BOTTOM_PAD_PX;
+        const gapEnd = (page + 1) * PAGE_HEIGHT_PX;
+        if (bottom <= gapStart || top >= gapEnd) return;
+        if (moved.some(m => m !== el && m.contains(el))) return;
+        const nextTop = (page + 1) * PAGE_HEIGHT_PX + 72;
+        const need = Math.round(nextTop - top);
+        if (need <= 0 || need > 220) return;
+        const spacer = document.createElement('span');
+        spacer.className = 'page-line-break';
+        spacer.setAttribute('data-page-line-break', '1');
+        spacer.style.height = `${need}px`;
+        el.parentNode.insertBefore(spacer, el);
+        moved.push(el);
+      });
+
+      // Затем страховочные накладки на саму серую полосу.
+      const total = Math.max(1056, editorEl.scrollHeight);
+      const count = Math.max(0, Math.floor((total - 1056) / PAGE_HEIGHT_PX) + 1);
+      for (let i = 0; i < count; i++) {
+        const overlay = document.createElement('div');
+        overlay.className = 'page-break-gap';
+        overlay.setAttribute('data-page-break-overlay', '1');
+        overlay.style.top = `${(i + 1) * PAGE_HEIGHT_PX - PAGE_BOTTOM_PAD_PX}px`;
+        editorEl.appendChild(overlay);
+      }
+    }
+
     function applyPagedViewMode() {
       if (!editorEl) return;
       if (appState.pagedView) {
@@ -7413,6 +7477,7 @@
       } else {
         editorEl.classList.remove('paged-mode');
       }
+      updatePageBreaks();
     }
 
     function ensureSeamlessSheetExtension() {
