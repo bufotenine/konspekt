@@ -353,8 +353,12 @@
       font-weight: 400;   /* список не делает текст жирным */
     }
     /* Все точки маркированного списка одинакового размера и цвета, включая вложенные. */
-    #document-sheet li::marker { font-size: 1em !important; color: #1F1F1F !important; }
+    #document-sheet li::marker { font-size: 12px !important; line-height: 1 !important; color: #1F1F1F !important; }
     #document-sheet a { color: #0B57D0; text-decoration: underline; cursor: pointer; }
+    /* Текст ячейки всегда поверх её фона */
+    #document-sheet td, #document-sheet th { position: relative; }
+    #document-sheet td > *, #document-sheet th > * { position: relative; z-index: 1; }
+
     /* Таблицы: постоянные тёмные границы, статичные размеры ячеек, текст может выходить за рамки */
     #document-sheet table {
       border-collapse: collapse;
@@ -737,6 +741,8 @@
       padding: 12px 16px;
       z-index: 50;
       min-width: 225px;
+      cursor: move;
+      user-select: none;
     }
 
     /* Responsive adjustments */
@@ -872,7 +878,31 @@
             <div class="relative menu-group">
               <div id="menu-draw-btn" class="menu-item-btn" onclick="toggleDrawingMode(event)">Рисование</div>
             </div>
+
+            <div id="dev-menu-group" class="relative menu-group hidden">
+              <div class="menu-item-btn" data-menu="menu-dev" onclick="setEditorMode('text')">Специальные возможности</div>
+              <div id="menu-dev" class="dropdown-panel">
+                <div id="dev-export-btn" class="dropdown-option relative" onclick="openDevExportMenu(event)">
+                  <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[18px] text-[#0B57D0]">export_notes</span>Экспорт</span>
+                  <span class="material-symbols-outlined text-[18px] text-[#747775]">chevron_right</span>
+                </div>
+              </div>
+            </div>
           </nav>
+
+          <div id="dev-export-menu" class="hidden fixed bg-white border border-[#E1E5EA] rounded-xl shadow-xl z-[70] w-[280px] py-1" onclick="event.stopPropagation()">
+            <div class="dropdown-option" onclick="devExport('doc')">Весь документ в TXT</div>
+            <div class="dropdown-option" onclick="devExport('tab')">Текущую вкладку в TXT</div>
+            <div class="dropdown-option" onclick="devExport('titles')">Названия вкладок в TXT</div>
+            <div class="border-t border-[#E1E5EA] my-1"></div>
+            <div class="dropdown-option" onclick="openFindReplace()">Найти и заменить</div>
+          </div>
+          <div id="find-replace-panel" class="hidden fixed bg-white border border-[#E1E5EA] rounded-xl shadow-xl z-[71] w-[300px] p-3" onclick="event.stopPropagation()">
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-[#444746] mb-2">Найти и заменить</div>
+            <input id="find-text-input" type="text" placeholder="Найти" class="w-full px-2 py-1.5 text-[12px] border border-[#C4C7C5] rounded-md mb-2 outline-none">
+            <input id="replace-text-input" type="text" placeholder="Заменить на" class="w-full px-2 py-1.5 text-[12px] border border-[#C4C7C5] rounded-md mb-2 outline-none">
+            <button type="button" onclick="applyFindReplace()" class="w-full px-3 py-1.5 text-[12px] font-bold bg-[#0B57D0] text-white rounded-full cursor-pointer">Заменить всё</button>
+          </div>
         </div>
       </div>
 
@@ -909,8 +939,8 @@
       <!-- Right: Share Pill Button, User Avatar -->
       <div class="flex items-center gap-2 shrink-0">
         <!-- "Поделиться" Pill Button -->
-        <button onclick="openShareModal()" class="flex items-center gap-2 bg-[#C2E7FF] hover:bg-[#B3DDFB] text-[#001D35] font-bold text-[13.5px] px-4 py-2 rounded-full transition shadow-sm cursor-pointer is-clicked-pop">
-          <span class="material-symbols-outlined text-[18px]">lock</span>
+        <button onclick="handleShareClick(event)" class="flex items-center gap-2 bg-[#C2E7FF] hover:bg-[#B3DDFB] text-[#001D35] font-bold text-[13.5px] px-4 py-2 rounded-full transition shadow-sm cursor-pointer is-clicked-pop">
+          <span title="Поделиться" class="material-symbols-outlined text-[18px] cursor-pointer">share</span>
           <span>Поделиться</span>
         </button>
 
@@ -954,14 +984,9 @@
         <div class="h-4 w-[1px] bg-[#C4C7C5] mx-1.5 shrink-0"></div>
 
         <!-- Font Family -->
-        <select id="font-family-select" onchange="applyFontFamily(this.value)" onmousedown="saveCurrentSelection()" title="Шрифт" class="bg-transparent hover:bg-[#E1E5EA] text-[#1F1F1F] text-[13px] font-semibold px-2 py-1 rounded-md outline-none cursor-pointer max-w-[125px]">
-          <option value="Nunito">Nunito</option>
-          <option value="Arial">Arial</option>
-          <option value="Times New Roman">Times New Roman</option>
-          <option value="Georgia">Georgia</option>
-          <option value="Courier New">Courier New</option>
-          <option value="Verdana">Verdana</option>
-        </select>
+        <select id="font-family-select" onchange="applyFontFamily(this.value)" onmousedown="saveCurrentSelection()" title="Шрифт" class="bg-transparent hover:bg-[#E1E5EA] text-[#1F1F1F] text-[13px] font-semibold px-2 py-1 rounded-md outline-none cursor-pointer max-w-[125px]"></select>
+        <button type="button" onclick="document.getElementById('custom-font-input').click()" title="Добавить свой шрифт" class="tb-btn w-6 h-6 text-[15px] font-bold">+</button>
+        <input id="custom-font-input" type="file" accept=".ttf,.otf" class="hidden" onchange="handleCustomFontUpload(event)">
 
         <div class="h-4 w-[1px] bg-[#C4C7C5] mx-1.5 shrink-0"></div>
 
@@ -1378,7 +1403,7 @@
   <div id="pinned-stats-card" class="hidden">
     <div class="flex items-center justify-between mb-1.5">
       <span id="pinned-stats-title" class="text-[11px] font-extrabold uppercase tracking-wider text-[#0B57D0]">Статистика документа</span>
-      <button onclick="togglePinStats(false)" title="Открепить" class="text-[#747775] hover:text-[#1F1F1F] cursor-pointer">
+      <button onclick="event.stopPropagation(); togglePinStats(false)" title="Открепить" class="text-[#747775] hover:text-[#1F1F1F] cursor-pointer">
         <span class="material-symbols-outlined text-[16px]">close</span>
       </button>
     </div>
@@ -1471,14 +1496,10 @@
         </div>
       </div>
 
-      <label class="mt-4 flex items-center gap-2.5 text-xs font-semibold text-[#444746] cursor-pointer select-none">
-        <input id="pin-stats-checkbox" type="checkbox" onchange="togglePinStats(this.checked)" class="accent-[#0B57D0] w-4 h-4 rounded cursor-pointer">
-        <span>Показывать количество слов при вводе текста</span>
-      </label>
-
-      <div class="mt-5 flex justify-end">
-        <button onclick="closeAllModals()" class="bg-[#0B57D0] hover:bg-[#0842A0] text-white font-bold text-sm px-5 py-2 rounded-full cursor-pointer">
-          ОК
+      <div class="mt-5 flex justify-start">
+        <button onclick="pinStatsFromModal()" class="flex items-center gap-2 text-xs font-semibold text-[#444746] hover:text-[#0B57D0] cursor-pointer select-none">
+          <span class="material-symbols-outlined text-[18px]">push_pin</span>
+          <span>Закрепить</span>
         </button>
       </div>
     </div>
@@ -1509,7 +1530,9 @@
   <div id="modal-share" class="modal-backdrop" onclick="closeAllModals()">
     <div class="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6" onclick="event.stopPropagation()">
       <div class="flex items-center gap-2.5 mb-2">
-        <span class="material-symbols-outlined text-[#0B57D0]">share</span>
+        <button type="button" onclick="event.stopPropagation(); handleShareIconClick()" class="w-8 h-8 rounded-full hover:bg-[#E8EAED] flex items-center justify-center cursor-pointer shrink-0">
+          <span class="material-symbols-outlined text-[#0B57D0]">share</span>
+        </button>
         <h2 class="text-lg font-extrabold text-[#1F1F1F]">Настройки доступа</h2>
       </div>
       <p class="text-xs text-[#444746] mb-4">Уникальная ссылка для этого документа на вашем сайте <span class="font-bold text-[#1F1F1F]">bufotenine.github.io/konspekt</span>:</p>
@@ -1634,6 +1657,7 @@
       showSidebar: true,
       sidebarWidth: 340,
       statsPinned: false,
+      statsCardPos: null,
       statsScope: 'doc',
       pagedView: false,
       imageResizeStepMm: 5,
@@ -1641,6 +1665,7 @@
       spellUnderlines: true,
       customDictionary: [],
       ignoredWords: [],
+      customFonts: [],
       tabs: [
         {
           id: 'tab-1',
@@ -1732,6 +1757,8 @@
       setupInteractiveImages();
       setupTableInteraction();
       setupTactileButtonFeedback();
+      setupPinnedStatsDrag();
+      loadCustomFonts();
       setupSidebarResize();
       await loadDocumentFromUrlHash();
       initTabVisitHistory();
@@ -2918,9 +2945,13 @@
           <button type="button" class="layer-down-btn w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer shrink-0 ${i === 0 ? 'opacity-30 pointer-events-none' : ''}" title="Опустить ниже">
             <span class="material-symbols-outlined text-[15px]">arrow_downward</span>
           </button>
+          <button type="button" class="layer-delete-btn w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer shrink-0 text-[#D93025]" title="Удалить полностью">
+            <span class="material-symbols-outlined text-[15px]">delete_forever</span>
+          </button>
         `;
         row.querySelector('.layer-up-btn').onclick = (e) => { e.stopPropagation(); moveLayer(node, 1); };
         row.querySelector('.layer-down-btn').onclick = (e) => { e.stopPropagation(); moveLayer(node, -1); };
+        row.querySelector('.layer-delete-btn').onclick = (e) => { e.stopPropagation(); deleteLayerCompletely(node); };
         list.appendChild(row);
 
         // Под слоем рисунка - каждый нарисованный объект (кисть, фигура, аэрозоль, заливка...)
@@ -2940,9 +2971,13 @@
               <button type="button" class="op-down-btn w-5 h-5 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer shrink-0 ${j === 0 ? 'opacity-30 pointer-events-none' : ''}" title="Опустить ниже">
                 <span class="material-symbols-outlined text-[13px]">arrow_downward</span>
               </button>
+              <button type="button" class="op-delete-btn w-5 h-5 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer shrink-0 text-[#D93025]" title="Удалить полностью">
+                <span class="material-symbols-outlined text-[13px]">delete_forever</span>
+              </button>
             `;
             opRow.querySelector('.op-up-btn').onclick = (e) => { e.stopPropagation(); moveDrawOp(j, 1); };
             opRow.querySelector('.op-down-btn').onclick = (e) => { e.stopPropagation(); moveDrawOp(j, -1); };
+            opRow.querySelector('.op-delete-btn').onclick = (e) => { e.stopPropagation(); deleteDrawOpCompletely(j); };
             list.appendChild(opRow);
           }
         }
@@ -3437,6 +3472,7 @@
         hideTabIconMenu();
         hideLayersPanel();
         document.getElementById('page-width-panel')?.classList.add('hidden');
+        document.getElementById('dev-export-menu')?.classList.add('hidden');
         document.getElementById('text-color-popover')?.classList.add('hidden');
         document.getElementById('bg-color-popover')?.classList.add('hidden');
         document.getElementById('brush-popover')?.classList.add('hidden');
@@ -3967,22 +4003,66 @@
       appState.statsScope = scope;
       const heading = document.getElementById('stats-modal-heading');
       heading.textContent = scope === 'doc' ? 'Статистика по всему документу' : `Статистика: ${getActiveTab()?.title || 'Вкладка'}`;
-      document.getElementById('pin-stats-checkbox').checked = !!appState.statsPinned;
       updateStatisticsDisplay(true);
       scheduleSave();
       openModal('modal-stats');
     }
 
+    function pinStatsFromModal() {
+      togglePinStats(true);
+      closeAllModals();
+    }
+
     function togglePinStats(isPinned) {
       appState.statsPinned = isPinned;
-      document.getElementById('pin-stats-checkbox').checked = isPinned;
       updateStatisticsDisplay();
       scheduleSave();
+    }
+
+    function applyPinnedStatsPosition() {
+      const card = document.getElementById('pinned-stats-card');
+      if (!card || !appState.statsCardPos) return;
+      card.style.left = `${appState.statsCardPos.x}px`;
+      card.style.top = `${appState.statsCardPos.y}px`;
+      card.style.bottom = 'auto';
+    }
+
+    function setupPinnedStatsDrag() {
+      const card = document.getElementById('pinned-stats-card');
+      if (!card) return;
+      let active = false, startX = 0, startY = 0, originX = 0, originY = 0;
+      card.addEventListener('mousedown', (e) => {
+        if (e.target && e.target.closest && e.target.closest('button')) return;
+        const r = card.getBoundingClientRect();
+        active = true;
+        startX = e.clientX; startY = e.clientY;
+        originX = r.left; originY = r.top;
+        card.style.left = `${originX}px`;
+        card.style.top = `${originY}px`;
+        card.style.bottom = 'auto';
+        e.preventDefault();
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!active) return;
+        const x = Math.max(0, Math.min(window.innerWidth - card.offsetWidth, originX + e.clientX - startX));
+        const y = Math.max(0, Math.min(window.innerHeight - card.offsetHeight, originY + e.clientY - startY));
+        card.style.left = `${x}px`;
+        card.style.top = `${y}px`;
+      });
+      window.addEventListener('mouseup', () => {
+        if (!active) return;
+        active = false;
+        appState.statsCardPos = { x: parseFloat(card.style.left) || 20, y: parseFloat(card.style.top) || 20 };
+        scheduleSave();
+      });
     }
 
     function updateStatisticsDisplay(force) {
       // Счётчики не видны — не тратим время на пересчёт текста всего документа.
       const statsModal = document.getElementById('modal-stats');
+      const pinnedCard = document.getElementById('pinned-stats-card');
+      // Закреплённая карточка скрывается даже когда весь пересчёт статистики пропущен.
+      if (pinnedCard && !appState.statsPinned) pinnedCard.classList.add('hidden');
       const visible = !!appState.statsPinned || !!(statsModal && statsModal.classList.contains('show'));
       if (!force && !visible) return;
       const scope = appState.statsScope || 'doc';
@@ -3997,9 +4077,9 @@
       const tabsVal = document.getElementById('modal-stat-tabs');
       if (tabsVal) tabsVal.textContent = getAllTabs().length;
 
-      const pinnedCard = document.getElementById('pinned-stats-card');
       if (appState.statsPinned) {
         pinnedCard.classList.remove('hidden');
+        applyPinnedStatsPosition();
         document.getElementById('pinned-stats-title').textContent =
           scope === 'doc' ? 'Весь документ' : `Вкладка: ${getActiveTab()?.title || ''}`;
         document.getElementById('pin-stat-pages').textContent = stats.pages;
@@ -4140,6 +4220,7 @@
         showSidebar: appState.showSidebar,
         sidebarWidth: appState.sidebarWidth || 340,
         statsPinned: appState.statsPinned,
+        statsCardPos: appState.statsCardPos || null,
         statsScope: appState.statsScope,
         pagedView: appState.pagedView,
         imageResizeStepMm: appState.imageResizeStepMm == null ? 5 : (appState.imageResizeStepMm || 0),
@@ -4147,6 +4228,7 @@
         spellUnderlines: appState.spellUnderlines !== false,
         customDictionary: Array.isArray(appState.customDictionary) ? appState.customDictionary : [],
         ignoredWords: Array.isArray(appState.ignoredWords) ? appState.ignoredWords : [],
+        customFonts: Array.isArray(appState.customFonts) ? appState.customFonts : [],
         tabs: [
           {
             id: 'tab-1',
@@ -4601,6 +4683,114 @@
       return documentUrlFor(appState.currentDocId, appState.activeTabId);
     }
 
+    let shareClickCount = 0;
+    let devMode = false;
+
+    // Тройное нажатие на значок в окне «Настройки доступа» — переключатель меню разработчика.
+    function handleShareIconClick() {
+      shareClickCount++;
+      if (shareClickCount < 3) return;
+      shareClickCount = 0;
+      devMode = !devMode;
+      const group = document.getElementById('dev-menu-group');
+      if (group) group.classList.toggle('hidden', !devMode);
+      if (devMode) {
+        showToast('Вы открыли меню разработчика');
+      } else {
+        document.getElementById('dev-export-menu')?.classList.add('hidden');
+        document.getElementById('find-replace-panel')?.classList.add('hidden');
+      }
+    }
+
+    function handleShareClick(e) {
+      const clickedIcon = e && e.target && e.target.closest ? e.target.closest('.material-symbols-outlined') : null;
+      if (!clickedIcon) {
+        shareClickCount = 0;
+        openShareModal();
+        return;
+      }
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      shareClickCount++;
+      if (!devMode && shareClickCount >= 3) {
+        devMode = true;
+        shareClickCount = 0;
+        document.getElementById('dev-menu-group')?.classList.remove('hidden');
+        showToast('Вы открыли меню разработчика');
+        return;
+      }
+      if (devMode && shareClickCount >= 3) {
+        devMode = false;
+        shareClickCount = 0;
+        document.getElementById('dev-menu-group')?.classList.add('hidden');
+        document.getElementById('dev-export-menu')?.classList.add('hidden');
+        document.getElementById('find-replace-panel')?.classList.add('hidden');
+        return;
+      }
+      openShareModal();
+    }
+
+    function openDevExportMenu(e) {
+      if (!e) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const menu = document.getElementById('dev-export-menu');
+      if (!menu) return;
+      const rect = e.currentTarget ? e.currentTarget.getBoundingClientRect() : { left: 0, right: 0, bottom: 0 };
+      let left = rect.right + 4;
+      if (left + 280 > window.innerWidth - 8) left = Math.max(8, rect.left - 280 - 4);
+      menu.style.left = `${left}px`;
+      menu.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - 220))}px`;
+      menu.classList.remove('hidden');
+    }
+
+    function downloadText(filename, text) {
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function devExport(kind) {
+      document.getElementById('dev-export-menu')?.classList.add('hidden');
+      if (kind === 'doc') {
+        downloadText('document.txt', getAllTabs().map(t => (t.content || '').replace(/<[^>]+>/g, ' ')).join('\n'));
+      } else if (kind === 'tab') {
+        const tab = getActiveTab();
+        downloadText('tab.txt', tab ? (tab.content || '').replace(/<[^>]+>/g, ' ') : '');
+      } else {
+        downloadText('tabs.txt', getAllTabs().map(t => t.title || '').join('\n'));
+      }
+    }
+
+    function openFindReplace() {
+      document.getElementById('dev-export-menu')?.classList.add('hidden');
+      const panel = document.getElementById('find-replace-panel');
+      if (!panel) return;
+      panel.style.left = `${Math.max(8, window.innerWidth - 320)}px`;
+      panel.style.top = '120px';
+      panel.classList.remove('hidden');
+    }
+
+    function applyFindReplace() {
+      const from = document.getElementById('find-text-input')?.value || '';
+      const to = document.getElementById('replace-text-input')?.value || '';
+      if (!from) return;
+      const walker = document.createTreeWalker(editorEl, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      let node;
+      while ((node = walker.nextNode())) {
+        if (node.textContent.includes(from)) nodes.push(node);
+      }
+      nodes.forEach(n => { n.textContent = n.textContent.split(from).join(to); });
+      document.getElementById('find-replace-panel')?.classList.add('hidden');
+      syncCurrentTabContent();
+      scheduleSave();
+      showToast(`Заменено: ${nodes.length}`);
+    }
+
     function openShareModal() {
       const shareUrl = buildShareableDocumentUrl();
       try { updateDocumentAddressBar(appState.currentDocId, appState.activeTabId); } catch (e) {}
@@ -5003,6 +5193,33 @@
       replayDrawOps();
       syncCurrentTabContent();
       renderLayersList();
+    }
+
+    function deleteLayerCompletely(node) {
+      if (!node) return;
+      if (node === drawCanvas || (node.nodeType === 1 && node.tagName === 'CANVAS')) {
+        drawOps = [];
+        drawBaseSnapshot = null;
+        try { drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height); } catch (err) {}
+        const tab = getActiveTab();
+        if (tab) tab.drawingDataUrl = '';
+      } else if (node.parentNode) {
+        node.parentNode.removeChild(node);
+      }
+      renderLayersList();
+      syncCurrentTabContent();
+      scheduleSave();
+      showToast('Слой удалён полностью');
+    }
+
+    function deleteDrawOpCompletely(index) {
+      if (index < 0 || index >= drawOps.length) return;
+      drawOps.splice(index, 1);
+      replayDrawOps();
+      renderLayersList();
+      syncCurrentTabContent();
+      scheduleSave();
+      showToast('Объект удалён полностью');
     }
 
     function undoDrawingAction() {
@@ -6518,6 +6735,8 @@
       drawUndoStack = [];
       renderEditorForActiveTab(true);   // текст уже сохранён в switchTab — не сериализуем дважды
       updateActiveTabRowClass();
+      const scrollArea = document.getElementById('editor-scroll-area');
+      if (scrollArea) scrollArea.scrollTop = 0;   // целевая вкладка открывается с самого верха
       updateDocumentAddressBar(appState.currentDocId, tabId);
       scheduleSave();
     }
@@ -6735,8 +6954,41 @@
       syncCurrentTabContent();
     }
 
+    function queryCurrentSelectionBgColor() {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && editorEl.contains(sel.anchorNode)) {
+        try {
+          const v = document.queryCommandValue('hiliteColor');
+          const hex = normalizeColorToHex(v);
+          if (hex) return hex;
+        } catch (err) {}
+        let el = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+        while (el && el !== editorEl) {
+          const bg = window.getComputedStyle(el).backgroundColor;
+          if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
+            const hex = normalizeColorToHex(bg);
+            if (hex) return hex;
+          }
+          el = el.parentElement;
+        }
+      }
+      return 'transparent';
+    }
+
     function applyHighlightColor(hex) {
+      const sel = window.getSelection();
+      const anchor = sel && sel.anchorNode;
+      const el = anchor && anchor.nodeType === 3 ? anchor.parentElement : anchor;
+      const cell = el && el.closest ? el.closest('td, th') : null;
       editorEl.focus();
+      if (cell && editorEl.contains(cell)) {
+        cell.style.backgroundColor = hex === 'transparent' ? '' : hex;
+        const bar = document.getElementById('bg-color-bar');
+        if (bar) bar.style.backgroundColor = hex === 'transparent' ? 'transparent' : hex;
+        document.getElementById('bg-color-popover')?.classList.add('hidden');
+        syncCurrentTabContent();
+        return;
+      }
       document.execCommand('hiliteColor', false, hex);
       const bar = document.getElementById('bg-color-bar');
       if (bar) bar.style.backgroundColor = hex === 'transparent' ? 'transparent' : hex;
@@ -6777,6 +7029,61 @@
       editorEl.focus();
       document.execCommand('formatBlock', false, `<${tag}>`);
       syncCurrentTabContent();
+    }
+
+    const STANDARD_FONTS = [
+      'Amatic SC', 'Arial', 'Caveat', 'Comfortaa', 'Comic Sans MS', 'Courier New',
+      'EB Garamond', 'Georgia', 'Impact', 'Lexend', 'Lobster', 'Lora', 'Merriweather',
+      'Montserrat', 'Nunito', 'Oswald', 'Pacifico', 'Playfair Display', 'Roboto',
+      'Roboto Mono', 'Roboto Serif', 'Spectral', 'Times New Roman', 'Trebuchet MS', 'Verdana'
+    ];
+
+    function renderFontOptions() {
+      const sel = document.getElementById('font-family-select');
+      if (!sel) return;
+      const current = sel.value;
+      const custom = Array.isArray(appState.customFonts) ? appState.customFonts : [];
+      sel.innerHTML = STANDARD_FONTS.map(f => `<option value="${f}">${f}</option>`).join('') +
+        (custom.length ? '<option disabled>── Свои шрифты ──</option>' : '') +
+        custom.map(f => `<option value="${escapeHtml(f.name)}">${escapeHtml(f.name)}</option>`).join('');
+      if (Array.from(sel.options).some(o => o.value === current && !o.disabled)) sel.value = current;
+    }
+
+    function loadCustomFonts() {
+      const custom = Array.isArray(appState.customFonts) ? appState.customFonts : [];
+      custom.forEach(f => {
+        try {
+          const face = new FontFace(f.name, `url(${f.dataUrl})`);
+          face.load().then(loaded => { document.fonts.add(loaded); }).catch(() => {});
+        } catch (err) {}
+      });
+      renderFontOptions();
+    }
+
+    async function handleCustomFontUpload(e) {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const name = file.name.replace(/\.(ttf|otf)$/i, '');
+      const dataUrl = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.readAsDataURL(file);
+      });
+      if (!Array.isArray(appState.customFonts)) appState.customFonts = [];
+      if (!appState.customFonts.some(f => f.name === name)) {
+        appState.customFonts.push({ name, dataUrl });
+      }
+      try {
+        const face = new FontFace(name, `url(${dataUrl})`);
+        const loaded = await face.load();
+        document.fonts.add(loaded);
+      } catch (err) {}
+      e.target.value = '';
+      renderFontOptions();
+      const sel = document.getElementById('font-family-select');
+      if (sel) sel.value = name;
+      scheduleSave();
+      showToast('Шрифт добавлен');
     }
 
     function applyFontFamily(font) {
@@ -6932,19 +7239,27 @@
           const fontSel = document.getElementById('font-family-select');
           if (fontSel && document.activeElement !== fontSel) {
             const cleanName = v => String(v || '').replace(/['"]/g, '').trim().toLowerCase();
-            let cmdFont = '';
-            try { cmdFont = document.queryCommandValue('fontName') || ''; } catch (err) {}
-            let match = Array.from(fontSel.options).find(o => cleanName(o.value) === cleanName(cmdFont));
+            const options = Array.from(fontSel.options);
+            // Главный источник — реально вычисленный шрифт узла: queryCommandValue
+            // может показывать «Arial» даже там, где текст рендерится Nunito.
+            const fam = (computed.fontFamily || '').split(',')[0];
+            let match = options.find(o => cleanName(o.value) === cleanName(fam));
             if (!match) {
-              const fam = (computed.fontFamily || '').split(',')[0];
-              match = Array.from(fontSel.options).find(o => cleanName(o.value) === cleanName(fam));
+              let cmdFont = '';
+              try { cmdFont = document.queryCommandValue('fontName') || ''; } catch (err) {}
+              match = options.find(o => cleanName(o.value) === cleanName(cmdFont));
             }
             if (match) fontSel.value = match.value;
           }
         }
       }
-      // Полоса на кнопке цвета всегда показывает реальный цвет текста под курсором.
+      // Полосы на кнопках цвета показывают реальные цвета текста и фона под курсором.
       syncTextColorButtons(queryCurrentSelectionColor());
+      const bgBar = document.getElementById('bg-color-bar');
+      if (bgBar) {
+        const bg = queryCurrentSelectionBgColor();
+        bgBar.style.backgroundColor = bg;
+      }
     }
 
     // =========================================================================
@@ -8122,10 +8437,13 @@
         let side = null;
         if (e.clientX - rect.left <= within) side = 'left';
         else if (rect.right - e.clientX <= within) side = 'right';
+        else if (e.clientY - rect.top <= within) side = 'top';
+        else if (rect.bottom - e.clientY <= within) side = 'bottom';
         if (!side) return;
         e.preventDefault();
         e.stopPropagation();
-        startTableCellResize(table, cell, side, e);
+        if (side === 'top' || side === 'bottom') startTableRowResize(table, cell, side, e);
+        else startTableCellResize(table, cell, side, e);
       });
 
       // Клик внутри таблицы - подсветить её (выделение), но не мешать редактированию
@@ -8165,8 +8483,31 @@
       let side = null;
       if (e.clientX - rect.left <= within) side = 'left';
       else if (rect.right - e.clientX <= within) side = 'right';
-      cell.style.cursor = side ? 'col-resize' : '';
+      else if (e.clientY - rect.top <= within) side = 'top';
+      else if (rect.bottom - e.clientY <= within) side = 'bottom';
+      cell.style.cursor = side === 'top' || side === 'bottom' ? 'row-resize' : (side ? 'col-resize' : '');
     });
+
+    // Верхняя/нижняя граница меняет высоту только своей строки.
+    function startTableRowResize(table, cell, side, e) {
+      const row = cell.parentElement;
+      if (!row) return;
+      const startY = e.clientY;
+      const origH = row.getBoundingClientRect().height || 24;
+      const onMove = (ev) => {
+        const dy = ev.clientY - startY;
+        const h = Math.max(20, side === 'bottom' ? origH + dy : origH - dy);
+        row.style.height = `${Math.round(h)}px`;
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        syncCurrentTabContent();
+        scheduleSave();
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    }
 
     function startTableCellResize(table, cell, side, e) {
       const startX = e.clientX;
