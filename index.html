@@ -93,9 +93,7 @@
     .tb-btn, .menu-item-btn, .tab-row, .dropdown-option, #toggle-sidebar-btn, #star-btn, button {
       transition: background-color 0.16s ease, color 0.16s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease;
     }
-    .tb-btn:active, .menu-item-btn:active, #toggle-sidebar-btn:active, #star-btn:active, button:active {
-      transform: scale(0.95);
-    }
+    /* Кнопки не двигаются при нажатии — только меняется фон. */
     /* Любая интерактивная кнопка темнеет при нажатии — отклик есть всегда. */
     button:active, .tb-btn:active, .menu-item-btn:active, .dropdown-option:active,
     .tab-row:active, .tab-icon-btn:active, .tab-more-btn:active, .tab-expand-btn:active,
@@ -352,8 +350,90 @@
       margin-bottom: 2px;
       font-weight: 400;   /* список не делает текст жирным */
     }
+    .drawing-text-object {
+      position: absolute;
+      z-index: 20;
+      min-width: 140px;
+      padding: 6px 10px;
+      border: 1px dashed transparent;
+      background: transparent;
+      cursor: text;
+    }
+    .drawing-text-object.selected-doc-img {
+      border-color: #0B57D0;
+      background: rgba(11, 87, 208, 0.04);
+    }
+    .drawing-text-move {
+      position: absolute;
+      left: -22px;
+      top: -2px;
+      width: 20px;
+      height: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #0B57D0;
+      cursor: move;
+      user-select: none;
+    }
+    .drawing-text-handle {
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      background: #FFFFFF;
+      border: 1px solid #0B57D0;
+      pointer-events: auto;
+    }
+    .drawing-text-handle.nw { left: -5px; top: -5px; cursor: nwse-resize; }
+    .drawing-text-handle.ne { right: -5px; top: -5px; cursor: nesw-resize; }
+    .drawing-text-handle.sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
+    .drawing-text-handle.se { right: -5px; bottom: -5px; cursor: nwse-resize; }
+    .drawing-text-handle.n { left: calc(50% - 4px); top: -5px; cursor: ns-resize; }
+    .drawing-text-handle.s { left: calc(50% - 4px); bottom: -5px; cursor: ns-resize; }
+    .drawing-text-handle.w { left: -5px; top: calc(50% - 4px); cursor: ew-resize; }
+    .drawing-text-handle.e { right: -5px; top: calc(50% - 4px); cursor: ew-resize; }
+    body.text-placement #document-sheet { caret-color: transparent; }
+
+    /* В режиме рисования текстовый объект должен быть выше холста, иначе его маркеры не кликаются. */
+    body.drawing-mode .drawing-text-object { z-index: 10000 !important; }
+    body.drawing-mode #drawing-canvas.active { z-index: 10001 !important; }
+    .drawing-text-object .drawing-text-move,
+    .drawing-text-object .drawing-text-handle { z-index: 10002 !important; }
+    body:not(.drawing-mode) .drawing-text-object.selected-doc-img { border-color: transparent; background: transparent; }
+    .drawing-text-object:not(.selected-doc-img) .drawing-text-move,
+    .drawing-text-object:not(.selected-doc-img) .drawing-text-handle,
+    body:not(.drawing-mode) .drawing-text-move,
+    body:not(.drawing-mode) .drawing-text-handle { display: none; }
+
+    /* Несколько подчёркиваний: каждая линия отдельная, следующая строка не наезжает. */
+    .multi-underline {
+      position: relative;
+      display: inline-block;
+      text-decoration: none !important;
+      margin-bottom: calc(var(--underline-count, 1) * 4px + 2px);
+    }
+    .multi-underline::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 100%;
+      height: calc(var(--underline-count, 1) * 4px - 1px);
+      background: repeating-linear-gradient(to bottom,
+        currentColor 0, currentColor 1px,
+        transparent 1px, transparent 4px);
+      pointer-events: none;
+    }
+
+    /* Список, который пользователь начал вручную с «1)», «2)» и т.п. */
+    #document-sheet ol.paren-list { list-style-type: decimal; }
+    #document-sheet ol.paren-list > li::marker { content: counter(list-item) ") "; }
+    #document-sheet ol.dot-list { list-style-type: decimal; }
+    #document-sheet ol.dot-list > li::marker { content: counter(list-item) ". "; }
+    #document-sheet li.list-cancelled::marker { content: none !important; }
+
     /* Все точки маркированного списка одинакового размера и цвета, включая вложенные. */
-    #document-sheet li::marker { font-size: 12px !important; line-height: 1 !important; color: #1F1F1F !important; }
+    #document-sheet li::marker { font-size: 1em !important; line-height: inherit !important; color: #1F1F1F !important; }
     #document-sheet a { color: #0B57D0; text-decoration: underline; cursor: pointer; }
     /* Текст ячейки всегда поверх её фона */
     #document-sheet td, #document-sheet th { position: relative; }
@@ -540,7 +620,7 @@
     }
     #drawing-canvas.active {
       pointer-events: auto;
-      cursor: crosshair;
+      cursor: default;
     }
     .draw-swatch {
       width: 18px;
@@ -801,7 +881,7 @@
           <!-- Menu Bar Row: "Главная", "Вид", "Вставка", "Рисование" -->
           <nav id="main-menubar" class="flex items-center gap-0.5 mt-0.5 relative">
             <div class="relative menu-group">
-              <div class="menu-item-btn" data-menu="menu-main" onclick="setEditorMode('text')">Главная</div>
+              <div class="menu-item-btn" data-menu="menu-main" onclick="onMainMenuClick()">Главная</div>
               <div id="menu-main" class="dropdown-panel">
                 <div class="dropdown-option" onclick="createNewDocument()">
                   <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[#0B57D0]">add</span>Создать</span>
@@ -1010,7 +1090,7 @@
         <button id="btn-italic" class="tb-btn" onmousedown="event.preventDefault(); saveCurrentSelection();" onclick="execCmd('italic')" title="Курсив (Ctrl+I)">
           <span class="material-symbols-outlined">format_italic</span>
         </button>
-        <button id="btn-underline" class="tb-btn" onmousedown="event.preventDefault(); saveCurrentSelection();" onclick="execCmd('underline')" title="Подчёркнутый (Ctrl+U)">
+        <button id="btn-underline" class="tb-btn" onmousedown="event.preventDefault(); saveCurrentSelection();" onclick="execCmd('underline')" oncontextmenu="showUnderlineCountMenu(event)" title="Подчёркнутый (Ctrl+U)">
           <span class="material-symbols-outlined">format_underlined</span>
         </button>
 
@@ -1075,10 +1155,9 @@
 
       <!-- DRAWING TOOLBAR (Paint-style, replaces formatting toolbar when "Рисование" is active) -->
       <div id="drawing-toolbar" class="bg-[#EDF2FA] rounded-full px-3 py-1 flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar hidden">
-        <!-- Exit Drawing Mode -->
-        <button type="button" onclick="setEditorMode('text')" title="Вернуться к тексту" class="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white hover:bg-[#E1E5EA] text-xs font-bold text-[#1F1F1F] border border-[#DADCE0] shrink-0 cursor-pointer is-clicked-pop">
+        <button id="tool-add-text-btn" type="button" onclick="armTextObjectPlacement()" title="Добавить текст" class="tb-btn flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold shrink-0">
           <span class="material-symbols-outlined text-[16px]">text_fields</span>
-          <span>Текст</span>
+          <span>Добавить текст</span>
         </button>
 
         <div class="h-4 w-[1px] bg-[#C4C7C5] mx-0.5 shrink-0"></div>
@@ -1102,11 +1181,15 @@
           </button>
         </div>
 
+        <button id="tool-cursor-btn" type="button" onclick="selectDrawTool('cursor')" title="Курсор" class="tb-btn rounded-full shrink-0 active">
+          <span class="material-symbols-outlined">near_me</span>
+        </button>
+
         <!-- Fill, Eraser, Eyedropper -->
         <button id="tool-fill-btn" type="button" onclick="selectDrawTool('fill')" title="Заливка (замкнутая область)" class="tb-btn rounded-full shrink-0">
           <span class="material-symbols-outlined">format_color_fill</span>
         </button>
-        <button id="tool-eraser-btn" type="button" onclick="selectDrawTool('eraser')" title="Ластик" class="tb-btn rounded-full shrink-0 active is-clicked-pop">
+        <button id="tool-eraser-btn" type="button" onclick="selectDrawTool('eraser')" title="Ластик" class="tb-btn rounded-full shrink-0">
           <span class="material-symbols-outlined">ink_eraser</span>
         </button>
         <button id="tool-eyedropper-btn" type="button" onclick="selectDrawTool('eyedropper')" title="Пипетка (взять цвет с экрана)" class="tb-btn rounded-full shrink-0">
@@ -1280,6 +1363,15 @@
   </div>
 
   <div id="app-toast" class="hidden fixed left-1/2 -translate-x-1/2 bottom-8 z-[130] bg-[#1F1F1F] text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg pointer-events-none max-w-[90vw] text-center"></div>
+
+  <div id="underline-count-menu" class="hidden fixed z-[75] w-[260px] bg-white border border-[#E1E5EA] rounded-2xl shadow-xl p-2" onclick="event.stopPropagation()">
+    <div class="px-2 pb-1.5 text-[11px] font-bold text-[#1F1F1F]">Количество подчёркиваний</div>
+    <button type="button" onclick="applyUnderlineCount(1)" class="w-full text-left px-2 py-1 text-[12px] hover:bg-[#F1F3F4] rounded-md cursor-pointer" style="text-decoration: underline;">Одно подчёркивание</button>
+    <button type="button" onclick="applyUnderlineCount(2)" class="w-full text-left px-2 py-1 text-[12px] hover:bg-[#F1F3F4] rounded-md cursor-pointer" style="text-decoration: underline double;">Два подчёркивания</button>
+    <button type="button" onclick="applyUnderlineCount(3)" class="w-full text-left px-2 py-1 text-[12px] hover:bg-[#F1F3F4] rounded-md cursor-pointer multi-underline" style="--underline-count:3;">Три подчёркивания</button>
+    <button type="button" onclick="applyUnderlineCount(4)" class="w-full text-left px-2 py-1 text-[12px] hover:bg-[#F1F3F4] rounded-md cursor-pointer multi-underline" style="--underline-count:4;">Четыре подчёркивания</button>
+    <button type="button" onclick="applyUnderlineCount(5)" class="w-full text-left px-2 py-1 text-[12px] hover:bg-[#F1F3F4] rounded-md cursor-pointer multi-underline" style="--underline-count:5;">Пять подчёркиваний</button>
+  </div>
 
   <!-- Ширина страницы: отдельный fixed-поповер под кнопкой на панели (не внутри тулбара) -->
   <div id="page-width-panel" class="hidden fixed z-[70] w-[260px] bg-white border border-[#E1E5EA] rounded-2xl shadow-xl p-3" onclick="event.stopPropagation()">
@@ -1712,7 +1804,7 @@
 
     // Drawing state
     let editorMode = 'text'; // 'text' | 'draw'
-    let drawTool = 'brush'; // 'brush' | 'pencil' | 'marker' | 'calligraphy' | 'airbrush' | 'eraser' | 'fill' | 'eyedropper' | 'shape'
+    let drawTool = 'cursor'; // 'brush' | 'pencil' | 'marker' | 'calligraphy' | 'airbrush' | 'eraser' | 'fill' | 'eyedropper' | 'shape'
     let drawShapeType = 'line';
     let drawColor = '#000000';
     let drawSize = 4;
@@ -1788,7 +1880,7 @@
       // Capture-фаза: отклик срабатывает даже если обработчик кнопки зовёт stopPropagation().
       document.addEventListener('click', (e) => {
         const btn = e.target && e.target.closest ? e.target.closest('button, .tb-btn, .menu-item-btn') : null;
-        if (!btn) return;
+        if (!btn || btn.closest('#drawing-toolbar')) return;   /* кнопки «Рисование» не прыгают */
         btn.classList.remove('is-clicked-pop');
         void btn.offsetWidth;
         btn.classList.add('is-clicked-pop');
@@ -2794,11 +2886,21 @@
       if (!editorEl) return [];
       return Array.from(editorEl.childNodes).filter(node => {
         if (node.nodeType === 3) return node.nodeValue.trim().length > 0;
-        return node.nodeType === 1 && !node.classList.contains('page-break-gap');
+        if (node.nodeType !== 1) return false;
+        if (node.classList.contains('page-break-gap')) return false;
+        // Пустой холст и пустая первая строка не являются объектами слоёв.
+        if (node.id === 'drawing-canvas') return drawOps.length > 0 || !!drawBaseSnapshot;
+        if (node.tagName === 'P' && !node.textContent.trim() && !node.querySelector('img, canvas, span, a, table')) return false;
+        return true;
       });
     }
 
-    function describeLayer(el) {
+    function describeLayer(el, index) {
+      if (el && el.classList && el.classList.contains('drawing-text-object')) {
+        const bodySpan = Array.from(el.children).find(c => c.tagName === 'SPAN' && !c.className);
+        const text = bodySpan ? bodySpan.textContent.trim() : '';
+        return { icon: 'text_fields', name: text ? `Текст ${index || 1}: ${text}` : `Текст ${index || 1}` };
+      }
       const isTextNode = el.nodeType === 3;
       const txt = (isTextNode ? el.nodeValue : (el.textContent || '')).replace(/\s+/g, ' ').trim();
       const short = txt.length > 24 ? txt.slice(0, 24) + '…' : txt;
@@ -2933,7 +3035,9 @@
       // Верхний слой показываем первым
       for (let i = layers.length - 1; i >= 0; i--) {
         const node = layers[i];
-        const { icon, name } = describeLayer(node);
+        const textObjects = layers.filter(n => n.nodeType === 1 && n.classList && n.classList.contains('drawing-text-object'));
+        const textIndex = textObjects.indexOf(node) + 1;
+        const { icon, name } = describeLayer(node, textIndex);
         const row = document.createElement('div');
         row.className = 'flex items-center gap-1 px-1.5 py-1 rounded-lg hover:bg-[#F1F3F4]';
         row.innerHTML = `
@@ -3299,6 +3403,12 @@
     // =========================================================================
     let statsSubmenuTimer = null;
 
+    let skipMainMenuOnce = false;
+    function onMainMenuClick() {
+      if (editorMode === 'draw') skipMainMenuOnce = true;
+      setEditorMode('text');
+    }
+
     function setupMenusAndPopovers() {
       document.querySelectorAll('.menu-item-btn[data-menu]').forEach(btn => {
         btn.addEventListener('click', (e) => {
@@ -3306,6 +3416,10 @@
           const menuId = btn.getAttribute('data-menu');
           const panel = document.getElementById(menuId);
           const wasOpen = panel.classList.contains('show');
+          if (menuId === 'menu-main' && skipMainMenuOnce) {
+            skipMainMenuOnce = false;
+            return;   // при выходе из «Рисование» первое нажатие только показывает панель
+          }
           closeAllDropdowns();
           if (!wasOpen) {
             panel.classList.add('show');
@@ -3473,6 +3587,7 @@
         hideLayersPanel();
         document.getElementById('page-width-panel')?.classList.add('hidden');
         document.getElementById('dev-export-menu')?.classList.add('hidden');
+        document.getElementById('underline-count-menu')?.classList.add('hidden');
         document.getElementById('text-color-popover')?.classList.add('hidden');
         document.getElementById('bg-color-popover')?.classList.add('hidden');
         document.getElementById('brush-popover')?.classList.add('hidden');
@@ -4963,12 +5078,14 @@
       const drawToolbar = document.getElementById('drawing-toolbar');
       const menuDrawBtn = document.getElementById('menu-draw-btn');
 
+      document.body.classList.toggle('drawing-mode', mode === 'draw');
       if (mode === 'draw') {
         hideImageResizeOverlay();
         fmtToolbar?.classList.add('hidden');
         drawToolbar?.classList.remove('hidden');
         menuDrawBtn?.classList.add('open');
         drawCanvas?.classList.add('active');
+        updateDrawingCursor();
         syncDrawingCanvasSizeAndLoad(getActiveTab());
       } else {
         fmtToolbar?.classList.remove('hidden');
@@ -5068,6 +5185,8 @@
       const eraserBtn = document.getElementById('tool-eraser-btn');
       const eyeBtn = document.getElementById('tool-eyedropper-btn');
       const shapesBtn = document.getElementById('shapes-picker-btn');
+      const cursorBtn = document.getElementById('tool-cursor-btn');
+      cursorBtn?.classList.toggle('active', drawTool === 'cursor');
 
       const isBrush = ['brush', 'pencil', 'marker', 'calligraphy', 'airbrush'].includes(drawTool);
       brushBtn?.classList.toggle('active', isBrush);
@@ -5085,11 +5204,19 @@
       if (labelEl) labelEl.textContent = label;
       document.getElementById('brush-popover')?.classList.add('hidden');
       updateDrawToolButtonsUI();
+      updateDrawingCursor();
+    }
+
+    function updateDrawingCursor() {
+      if (!drawCanvas) return;
+      drawCanvas.style.cursor = drawTool === 'cursor' ? 'default' : 'crosshair';
+      if (!textPlacementArmed && editorEl) editorEl.style.cursor = '';
     }
 
     function selectDrawTool(tool) {
       drawTool = tool;
       updateDrawToolButtonsUI();
+      updateDrawingCursor();
     }
 
     function selectShapeTool(shapeId, title) {
@@ -5098,6 +5225,7 @@
       const labelEl = document.getElementById('active-shape-label');
       if (labelEl) labelEl.textContent = title.split(' ')[0];
       updateDrawToolButtonsUI();
+      updateDrawingCursor();
     }
 
     function setDrawColor(hex) {
@@ -5195,6 +5323,12 @@
       renderLayersList();
     }
 
+    function restoreCaretAfterObjectRemoval() {
+      const sel = window.getSelection();
+      if (sel && sel.anchorNode && editorEl.contains(sel.anchorNode)) return;
+      placeCaretInFirstLine();
+    }
+
     function deleteLayerCompletely(node) {
       if (!node) return;
       if (node === drawCanvas || (node.nodeType === 1 && node.tagName === 'CANVAS')) {
@@ -5207,6 +5341,7 @@
         node.parentNode.removeChild(node);
       }
       renderLayersList();
+      restoreCaretAfterObjectRemoval();
       syncCurrentTabContent();
       scheduleSave();
       showToast('Слой удалён полностью');
@@ -5228,6 +5363,153 @@
       replayDrawOps();
       syncCurrentTabContent();
       if (isLayersPanelOpen()) renderLayersList();
+    }
+
+    let textPlacementArmed = false;
+    let textObjectDrag = null;
+    let textPlacementDrag = null;
+    let textPlacementBox = null;
+
+    function updateTextPlacementButtonUI() {
+      const btn = document.getElementById('tool-add-text-btn');
+      btn?.classList.toggle('active', textPlacementArmed);
+    }
+
+    function armTextObjectPlacement() {
+      textPlacementArmed = true;
+      document.body.classList.add('text-placement');
+      updateTextPlacementButtonUI();
+      selectDrawTool('cursor');
+      updateTextPlacementButtonUI();
+      editorEl.style.cursor = 'crosshair';
+    }
+
+    function beginTextPlacement(e) {
+      if (!textPlacementArmed || editorMode !== 'draw' || e.button !== 0) return false;
+      if (e.target && e.target.closest && e.target.closest('.drawing-text-object')) return false;
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = editorEl.getBoundingClientRect();
+      textPlacementDrag = {
+        startX: e.clientX - rect.left,
+        startY: e.clientY - rect.top
+      };
+      textPlacementBox = document.createElement('div');
+      textPlacementBox.style.cssText = 'position:absolute;border:1px dashed #0B57D0;background:rgba(11,87,208,0.06);pointer-events:none;z-index:9997;';
+      textPlacementBox.style.left = `${textPlacementDrag.startX}px`;
+      textPlacementBox.style.top = `${textPlacementDrag.startY}px`;
+      textPlacementBox.style.width = '0px';
+      textPlacementBox.style.height = '0px';
+      editorEl.appendChild(textPlacementBox);
+      return true;
+    }
+
+    function moveTextPlacement(e) {
+      if (!textPlacementDrag || !textPlacementBox) return;
+      const rect = editorEl.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      textPlacementBox.style.left = `${Math.min(textPlacementDrag.startX, x)}px`;
+      textPlacementBox.style.top = `${Math.min(textPlacementDrag.startY, y)}px`;
+      textPlacementBox.style.width = `${Math.abs(x - textPlacementDrag.startX)}px`;
+      textPlacementBox.style.height = `${Math.abs(y - textPlacementDrag.startY)}px`;
+    }
+
+    function endTextPlacement(e) {
+      if (!textPlacementDrag) return;
+      const rect = editorEl.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const left = Math.min(textPlacementDrag.startX, x);
+      const top = Math.min(textPlacementDrag.startY, y);
+      const width = Math.abs(x - textPlacementDrag.startX);
+      const height = Math.abs(y - textPlacementDrag.startY);
+      textPlacementBox?.remove();
+      textPlacementBox = null;
+      textPlacementDrag = null;
+      textPlacementArmed = false;
+      updateTextPlacementButtonUI();
+      editorEl.style.cursor = '';
+      createDrawingTextObject(left, top, width, height);
+      selectDrawTool('cursor');
+    }
+
+    function createDrawingTextObject(x, y, width, height) {
+      const obj = document.createElement('div');
+      obj.className = 'drawing-text-object selected-doc-img';
+      obj.contentEditable = 'true';
+      obj.style.left = `${Math.max(0, Math.round(x))}px`;
+      obj.style.top = `${Math.max(0, Math.round(y))}px`;
+      if (width && height) {
+        obj.style.minWidth = `${Math.round(width)}px`;
+        obj.style.minHeight = `${Math.round(height)}px`;
+        obj.style.width = `${Math.round(width)}px`;
+      }
+      const handle = document.createElement('span');
+      handle.className = 'drawing-text-move material-symbols-outlined';
+      handle.contentEditable = 'false';
+      handle.textContent = 'open_with';
+      handle.title = 'Переместить текст';
+      obj.appendChild(handle);
+      const body = document.createElement('span');
+      obj.appendChild(body);
+
+      // Рамка меняет размер сама, размер шрифта текста не трогается.
+      ['nw', 'ne', 'sw', 'se', 'n', 's', 'w', 'e'].forEach(side => {
+        const h = document.createElement('span');
+        h.className = `drawing-text-handle ${side}`;
+        h.contentEditable = 'false';
+        h.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          textObjectDrag = {
+            obj,
+            resize: side,
+            startX: e.clientX,
+            startY: e.clientY,
+            left: parseFloat(obj.style.left) || 0,
+            top: parseFloat(obj.style.top) || 0,
+            width: obj.offsetWidth,
+            height: obj.offsetHeight
+          };
+        });
+        obj.appendChild(h);
+      });
+
+      editorEl.appendChild(obj);
+      applyLayerStacking();
+
+      handle.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        textObjectDrag = {
+          obj,
+          startX: e.clientX,
+          startY: e.clientY,
+          left: parseFloat(obj.style.left) || 0,
+          top: parseFloat(obj.style.top) || 0
+        };
+      });
+
+      obj.addEventListener('click', (e) => {
+        e.stopPropagation();
+        obj.classList.add('selected-doc-img');
+      });
+      obj.addEventListener('input', () => { scheduleEditFlush(); scheduleSave(); });
+
+      textPlacementArmed = false;
+      document.body.classList.remove('text-placement');
+      updateTextPlacementButtonUI();
+      obj.focus();
+      const range = document.createRange();
+      range.selectNodeContents(body);
+      range.collapse(false);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      syncCurrentTabContent();
+      scheduleSave();
+      return obj;
     }
 
     function clearDrawingCanvas() {
@@ -5254,6 +5536,7 @@
 
       drawCanvas.addEventListener('mousedown', (e) => {
         if (editorMode !== 'draw' || e.button !== 0) return;
+        if (drawTool === 'cursor') return;   // курсор не рисует — только выделяет объекты
         const pos = getCanvasPos(e);
 
         if (drawTool === 'eyedropper') {
@@ -5726,6 +6009,7 @@
       if (editFlushTimer) clearTimeout(editFlushTimer);
       editFlushTimer = setTimeout(() => {
         editFlushTimer = null;
+        ensureDocumentFirstLine();     // каретка всегда в первой строке, а не в углу листа
         histCommit();                  // одна сериализация + история, Без повторного scheduleSave
         updateStatisticsDisplay();
         ensureSeamlessSheetExtension();
@@ -6996,6 +7280,44 @@
       syncCurrentTabContent();
     }
 
+    function showUnderlineCountMenu(e) {
+      if (!e) return;
+      e.preventDefault();
+      e.stopPropagation();
+      saveCurrentSelection();
+      const menu = document.getElementById('underline-count-menu');
+      if (!menu) return;
+      const btn = document.getElementById('btn-underline');
+      const r = btn.getBoundingClientRect();
+      menu.style.left = `${Math.max(8, Math.min(window.innerWidth - 270, r.left))}px`;
+      menu.style.top = `${Math.max(8, Math.min(window.innerHeight - 220, r.bottom + 6))}px`;
+      menu.classList.remove('hidden');
+    }
+
+    function applyUnderlineCount(n) {
+      document.getElementById('underline-count-menu')?.classList.add('hidden');
+      const sel = window.getSelection();
+      if (sel && (sel.isCollapsed || !editorEl.contains(sel.anchorNode)) && savedSelectionRange && !savedSelectionRange.collapsed) {
+        restoreSavedSelection();
+      }
+      const current = window.getSelection();
+      if (!current || current.isCollapsed || !editorEl.contains(current.anchorNode)) return;
+      try {
+        const range = current.getRangeAt(0);
+        const span = document.createElement('span');
+        span.className = 'multi-underline';
+        span.style.setProperty('--underline-count', String(n));
+        span.appendChild(range.extractContents());
+        range.insertNode(span);
+        const after = document.createRange();
+        after.selectNodeContents(span);
+        current.removeAllRanges();
+        current.addRange(after);
+      } catch (err) {}
+      syncCurrentTabContent();
+      scheduleSave();
+    }
+
     function normalizeListStructure() {
       // Chrome оборачивает новый список в <p>, из-за чего маркеры наследуют разный размер.
       Array.from(editorEl.querySelectorAll('p > ul, p > ol, div > ul, div > ol')).forEach(list => {
@@ -7086,13 +7408,46 @@
       showToast('Шрифт добавлен');
     }
 
-    function applyFontFamily(font) {
+    async function applyFontFamily(font) {
       // Восстановить выделение, если браузер его потерял при открытии списка
       const sel = window.getSelection();
       const hasCurrent = sel && sel.rangeCount > 0 && !sel.isCollapsed && editorEl.contains(sel.anchorNode);
       if (!hasCurrent && savedSelectionRange && !savedSelectionRange.collapsed) restoreSavedSelection();
-      else editorEl.focus();
-      document.execCommand('fontName', false, font);
+      else { try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); } }
+
+      const isCustom = (appState.customFonts || []).some(f => f.name === font);
+      if (!isCustom) {
+        document.execCommand('fontName', false, font);
+        syncCurrentTabContent();
+        return;
+      }
+
+      // execCommand('fontName') не находит загруженные через FontFace шрифты —
+      // ставим font-family напрямую на выделение через span.
+      try { await document.fonts.load(`16px "${font}"`); } catch (err) {}
+      const current = window.getSelection();
+      // Шрифт ставим и на текущий блок: тогда набор текста продолжается в нём,
+      // а не падает обратно на Nunito после первой же буквы.
+      const anchorEl = current && current.anchorNode ? (current.anchorNode.nodeType === 3 ? current.anchorNode.parentElement : current.anchorNode) : null;
+      const block = anchorEl && anchorEl.closest ? anchorEl.closest('p, div, li, h1, h2, h3, h4, h5, h6, td, th') : null;
+      if (block && editorEl.contains(block)) block.style.fontFamily = `"${font}"`;
+      if (current && !current.isCollapsed && editorEl.contains(current.anchorNode)) {
+        try {
+          const range = current.getRangeAt(0);
+          const span = document.createElement('span');
+          span.style.fontFamily = `"${font}"`;
+          span.appendChild(range.extractContents());
+          range.insertNode(span);
+          const after = document.createRange();
+          after.selectNodeContents(span);
+          current.removeAllRanges();
+          current.addRange(after);
+        } catch (err) {
+          document.execCommand('fontName', false, font);
+        }
+      } else {
+        document.execCommand('fontName', false, font);
+      }
       syncCurrentTabContent();
     }
 
@@ -7104,7 +7459,8 @@
         savedSelectionRange = sel.getRangeAt(0).cloneRange();
       }
       const baseSize = currentFontSizePt || 11;
-      if (savedSelectionRange && !savedSelectionRange.collapsed) {
+      // Только реальное выделение меняет размер; устаревший диапазон не трогает прошлую строку.
+      if (hasCurrent) {
         applyContextFormatFontSize(baseSize + delta);
         currentFontSizePt = Math.max(6, Math.min(96, baseSize + delta));
         const input = document.getElementById('font-size-input');
@@ -7144,9 +7500,15 @@
     }
 
     function setupSelectionFontTracker() {
+      let scheduled = false;
       document.addEventListener('selectionchange', () => {
-        if (isApplyingFontSize) return;
-        updateToolbarActiveStates();
+        if (isApplyingFontSize || scheduled) return;
+        scheduled = true;
+        // queryCommandState/getComputedStyle на каждом event набора — источник лагов.
+        requestAnimationFrame(() => {
+          scheduled = false;
+          updateToolbarActiveStates();
+        });
       });
     }
 
@@ -7182,6 +7544,8 @@
 
     function setListType(type) {
       const marker = type === 'ol' ? 'decimal' : 'disc';
+      const sel = window.getSelection();
+      const savedRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null;
       const items = getTargetListItems();
       try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
       if (!items.length) {
@@ -7189,7 +7553,14 @@
         normalizeListStructure();
       } else {
         const already = items.every(li => effectiveListMarker(li) === marker);
-        items.forEach(li => { li.style.listStyleType = already ? 'none' : marker; });
+        items.forEach(li => {
+          li.classList.toggle('list-cancelled', already);
+          li.style.listStyleType = already ? 'none' : marker;
+        });
+      }
+      // Возвращаем каретку точно в строку, где был курсор до нажатия кнопки.
+      if (savedRange) {
+        try { sel.removeAllRanges(); sel.addRange(savedRange); } catch (err) {}
       }
       syncCurrentTabContent();
       updateToolbarActiveStates();
@@ -7249,7 +7620,12 @@
               try { cmdFont = document.queryCommandValue('fontName') || ''; } catch (err) {}
               match = options.find(o => cleanName(o.value) === cleanName(cmdFont));
             }
-            if (match) fontSel.value = match.value;
+            // Если выбран свой шрифт, но браузер пока отдаёт системный фолбэк —
+            // не прыгаем на Nunito, сохраняем выбор пользователя.
+            const customChosen = (appState.customFonts || []).some(f => f.name === fontSel.value);
+            if (match && (!customChosen || cleanName(match.value) === cleanName(fontSel.value))) {
+              fontSel.value = match.value;
+            }
           }
         }
       }
@@ -7554,6 +7930,13 @@
     }
 
     editorEl.addEventListener('click', (e) => {
+      if (editorMode === 'draw' && drawTool === 'cursor') {
+        const objEl = e.target && e.target.closest ? e.target.closest('.drawing-text-object') : null;
+        editorEl.querySelectorAll('.drawing-text-object.selected-doc-img').forEach(o => {
+          if (o !== objEl) o.classList.remove('selected-doc-img');
+        });
+        if (objEl) objEl.classList.add('selected-doc-img');
+      }
       const anchor = e.target && e.target.closest ? e.target.closest('a') : null;
       if (!anchor || !editorEl.contains(anchor)) return;
       const href = anchor.getAttribute('href');
@@ -7592,10 +7975,36 @@
     // =========================================================================
     // EDITOR INPUT, GOOGLE DOCS PASTE INTEGRATION & PAGED VIEW
     // =========================================================================
+    // «1)» в начале строки превращается в нумерованный список с таким же маркером.
+    function detectParenList() {
+      if (editorMode !== 'text') return;
+      const sel = window.getSelection();
+      if (!sel || !editorEl.contains(sel.anchorNode)) return;
+      const anchor = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+      const block = anchor && anchor.closest ? anchor.closest('p, div') : null;
+      if (!block || block.parentElement !== editorEl || block.querySelector('ul, ol')) return;
+      const text = block.textContent;
+      const isParen = /^\d+\)\s?$/.test(text);
+      const isDot = /^\d+\.\s?$/.test(text);
+      if (!isParen && !isDot) return;
+      const ol = document.createElement('ol');
+      ol.className = isDot ? 'dot-list' : 'paren-list';
+      const li = document.createElement('li');
+      ol.appendChild(li);
+      block.replaceWith(ol);
+      const r = document.createRange();
+      r.selectNodeContents(li);
+      r.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(r);
+      updateToolbarActiveStates();
+    }
+
     function setupEditorTabAndLists() {
       editorEl.addEventListener('input', (e) => {
         lastEditWasMove = false;
         if (revertTableCellOverflow(e)) return;   // текст в ячейке не может выходить за границы
+        detectParenList();
         // Лёгкий путь: тяжёлая сериализация/статистика/история — после паузы.
         scheduleSave();
         scheduleEditFlush();
@@ -7633,6 +8042,17 @@
       });
 
       editorEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && editorMode === 'draw') {
+          const anchor = e.target && e.target.closest ? e.target.closest('.drawing-text-object') : null;
+          if (anchor) {
+            e.preventDefault();
+            e.stopPropagation();
+            document.execCommand('insertHTML', false, '<br>');
+            scheduleEditFlush();
+            scheduleSave();
+            return;
+          }
+        }
         if (e.key === 'Tab') {
           e.preventDefault();
           const sel = window.getSelection();
@@ -7668,6 +8088,7 @@
             if (list && !list.children.length) list.remove();
             parent.insertBefore(paragraph, afterList && afterList.parentNode === parent ? afterList : null);
             const r = document.createRange();
+            // Как и у обычных списков: каретка остаётся на этой же строке в её начале.
             r.setStart(paragraph, 0);
             r.collapse(true);
             try { sel.removeAllRanges(); sel.addRange(r); } catch (err) {}
@@ -7680,6 +8101,22 @@
           const sel = window.getSelection();
           const anchor = sel && sel.anchorNode;
           const el = anchor && anchor.nodeType === 3 ? anchor.parentElement : anchor;
+          const parenLi = el && el.closest ? el.closest('ol.paren-list > li, ol.dot-list > li') : null;
+          if (parenLi) {
+            // Пустой пункт «1)» при Enter должен дать следующий «2)», а не выйти из списка.
+            e.preventDefault();
+            e.stopPropagation();
+            const li = document.createElement('li');
+            parenLi.parentNode.insertBefore(li, parenLi.nextSibling);
+            const r = document.createRange();
+            r.selectNodeContents(li);
+            r.collapse(false);
+            sel.removeAllRanges();
+            sel.addRange(r);
+            scheduleEditFlush();
+            scheduleSave();
+            return;
+          }
           if (el && el.closest && el.closest('li')) return;   // в списке не трогаем выравнивание
           // Новая строка после центрированного текста начинается с левого края.
           setTimeout(() => {
@@ -8473,6 +8910,55 @@
       updateStatisticsDisplay();
       return true;
     }
+
+    // Размещение текстового объекта: ЛКМ задаёт границы, клик без протяжки — размер по умолчанию.
+    document.addEventListener('mousedown', (e) => {
+      if (!textPlacementArmed || editorMode !== 'draw') return;
+      const isInEditor = e.target === editorEl || editorEl.contains(e.target);
+      if (!isInEditor || e.target && e.target.closest && e.target.closest('.drawing-text-object')) return;
+      beginTextPlacement(e);
+    }, true);
+    window.addEventListener('mousemove', (e) => {
+      if (textPlacementDrag) moveTextPlacement(e);
+      if (!textObjectDrag) return;
+      const d = textObjectDrag;
+      const dx = e.clientX - d.startX;
+      const dy = e.clientY - d.startY;
+      if (d.resize) {
+        let left = d.left, top = d.top, w = d.width, h = d.height;
+        if (d.resize.includes('e')) w = Math.max(80, d.width + dx);
+        if (d.resize.includes('w')) { w = Math.max(80, d.width - dx); left = d.left + (d.width - w); }
+        if (d.resize.includes('s')) h = Math.max(40, d.height + dy);
+        if (d.resize.includes('n')) { h = Math.max(40, d.height - dy); top = d.top + (d.height - h); }
+        d.obj.style.left = `${Math.round(left)}px`;
+        d.obj.style.top = `${Math.round(top)}px`;
+        d.obj.style.width = `${Math.round(w)}px`;
+        d.obj.style.minWidth = `${Math.round(w)}px`;
+        d.obj.style.minHeight = `${Math.round(h)}px`;
+      } else {
+        d.obj.style.left = `${Math.round(d.left + dx)}px`;
+        d.obj.style.top = `${Math.round(d.top + dy)}px`;
+      }
+    });
+    window.addEventListener('mouseup', (e) => {
+      if (textPlacementDrag) endTextPlacement(e);
+      if (!textObjectDrag) return;
+      const d = textObjectDrag;
+      textObjectDrag = null;
+      if (d.obj && editorEl.contains(d.obj)) {
+        const bodySpan = Array.from(d.obj.children).find(c => c.tagName === 'SPAN' && !c.className);
+        if (bodySpan) {
+          const r = document.createRange();
+          r.selectNodeContents(bodySpan);
+          r.collapse(false);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+      }
+      syncCurrentTabContent();
+      scheduleSave();
+    });
 
     // Курсор-регулятор (col-resize) на левой/правой границе ячейки
     document.addEventListener('mousemove', (e) => {
