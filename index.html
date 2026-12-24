@@ -50,6 +50,18 @@
       -webkit-text-fill-color: currentColor;
       text-shadow: none;
     }
+    /* Выделение в ячейках с цветным фоном: контрастное и поверх заливки. */
+    #document-sheet td::selection, #document-sheet th::selection,
+    #document-sheet td *::selection, #document-sheet th *::selection {
+      background-color: #AECBFA !important;
+      color: #1F1F1F !important;
+      -webkit-text-fill-color: #1F1F1F !important;
+    }
+    #document-sheet td::-moz-selection, #document-sheet th::-moz-selection,
+    #document-sheet td *::-moz-selection, #document-sheet th *::-moz-selection {
+      background-color: #AECBFA !important;
+      color: #1F1F1F !important;
+    }
     #document-sheet::-moz-selection,
     #document-sheet *::-moz-selection {
       background-color: rgba(11, 87, 208, 0.22);
@@ -565,7 +577,6 @@
       cursor: grabbing;
       background: #0842A0;
     }
-
     /* Верхняя панель перекрывает контекстное меню при прокрутке, как в Google Docs */
     #top-chrome {
       position: relative;
@@ -3579,7 +3590,7 @@
         startContextMenuPositionLoop();
       });
 
-      document.addEventListener('click', () => {
+      document.addEventListener('click', (e) => {
         closeAllDropdowns();
         hideEditorContextMenu();
         hideTabEmojiPicker();
@@ -8976,6 +8987,7 @@
 
     // Верхняя/нижняя граница меняет высоту только своей строки.
     function startTableRowResize(table, cell, side, e) {
+      table.classList.add('table-selected');
       const row = cell.parentElement;
       if (!row) return;
       const startY = e.clientY;
@@ -8996,6 +9008,7 @@
     }
 
     function startTableCellResize(table, cell, side, e) {
+      table.classList.add('table-selected');
       const startX = e.clientX;
       const rowCells = cell.parentElement ? Array.from(cell.parentElement.children) : [cell];
       const cellIndex = rowCells.indexOf(cell);
@@ -9018,6 +9031,8 @@
       // Сумма исходных ширин столбцов (может отличаться от ширины таблицы при table-layout:fixed)
       const origWidths = renderedWidths.slice();
       const origTableWidth = table.getBoundingClientRect().width || origWidths.reduce((a, b) => a + b, 0);
+      const origLeft = parseFloat(table.style.left) || 0;
+      const origMarginLeft = parseFloat(getComputedStyle(table).marginLeft) || 0;
       cols.forEach((c, i) => { c.style.width = `${Math.round(origWidths[i] || 24)}px`; });
       table.style.tableLayout = 'fixed';
       table.style.width = `${Math.round(origTableWidth)}px`;
@@ -9049,10 +9064,12 @@
             cols[cellIndex - 1].style.width = `${Math.round(origWidths[cellIndex - 1] + eff)}px`;
             cols[cellIndex].style.width = `${Math.round(origWidths[cellIndex] - eff)}px`;
           } else {
-            // Левая граница первой ячейки (край таблицы)
-            const eff = Math.min(origWidths[cellIndex] - MIN, dx);
-            cols[cellIndex].style.width = `${Math.round(origWidths[cellIndex] - eff)}px`;
-            table.style.width = `${Math.round(origTableWidth - eff)}px`;
+            // Левая крайняя граница: двигается только левый край, правый остаётся на месте.
+            const eff = clamp(dx, -(origTableWidth - 24), origWidths[cellIndex] - MIN);
+            cols[cellIndex].style.width = `${Math.round(Math.max(MIN, origWidths[cellIndex] - eff))}px`;
+            table.style.width = `${Math.round(Math.max(24, origTableWidth - eff))}px`;
+            if (table.style.position === 'absolute') table.style.left = `${Math.round(origLeft + eff)}px`;
+            else table.style.marginLeft = `${Math.round(origMarginLeft + eff)}px`;
           }
         }
       };
