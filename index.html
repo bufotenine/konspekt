@@ -306,7 +306,8 @@
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06), 0 0 1px rgba(0, 0, 0, 0.08);
       padding: 72px 96px;
       outline: none;
-      font-size: 11pt;
+      font-size: 13pt;
+      font-family: Arial, sans-serif;
       line-height: 1.5;
       color: #1F1F1F;
       word-wrap: break-word;
@@ -1086,7 +1087,7 @@
           <button class="tb-btn w-6 h-6" onmousedown="event.preventDefault()" onclick="changeFontSize(-1)" title="Уменьшить размер шрифта">
             <span class="material-symbols-outlined text-[16px]">remove</span>
           </button>
-          <input id="font-size-input" type="text" value="11" onchange="setExplicitFontSize(this.value)" title="Размер шрифта" class="w-7 h-6 text-center text-[13px] font-bold bg-transparent border border-[#C4C7C5] rounded-md outline-none focus:border-[#0B57D0] focus:bg-white">
+          <input id="font-size-input" type="text" value="13" onchange="setExplicitFontSize(this.value)" title="Размер шрифта" class="w-7 h-6 text-center text-[13px] font-bold bg-transparent border border-[#C4C7C5] rounded-md outline-none focus:border-[#0B57D0] focus:bg-white">
           <button class="tb-btn w-6 h-6" onmousedown="event.preventDefault()" onclick="changeFontSize(1)" title="Увеличить размер шрифта">
             <span class="material-symbols-outlined text-[16px]">add</span>
           </button>
@@ -1443,15 +1444,8 @@
     <!-- Форматирование выделенного текста (как в Google Docs) -->
     <div id="ctx-format-section" class="hidden px-1 pt-1 pb-1 mb-1 border-b border-[#E1E5EA]">
       <div class="flex items-center gap-1 flex-wrap">
-        <select id="ctx-font-family" title="Шрифт" class="bg-transparent hover:bg-[#F1F3F4] text-[#1F1F1F] text-[12px] font-semibold px-1.5 py-1 rounded-md outline-none cursor-pointer max-w-[118px]" onchange="applyContextFormatFontFamily(this.value)" onmousedown="event.stopPropagation();">
-          <option value="Nunito">Nunito</option>
-          <option value="Arial">Arial</option>
-          <option value="Times New Roman">Times New Roman</option>
-          <option value="Georgia">Georgia</option>
-          <option value="Courier New">Courier New</option>
-          <option value="Verdana">Verdana</option>
-        </select>
-        <input id="ctx-font-size" type="number" min="6" max="96" value="11" title="Размер шрифта" class="w-12 h-7 text-center text-[12px] font-bold bg-transparent border border-[#C4C7C5] rounded-md outline-none focus:border-[#0B57D0]" onchange="applyContextFormatFontSize(this.value)" onmousedown="event.stopPropagation();">
+        <select id="ctx-font-family" title="Шрифт" class="bg-transparent hover:bg-[#F1F3F4] text-[#1F1F1F] text-[12px] font-semibold px-1.5 py-1 rounded-md outline-none cursor-pointer max-w-[118px]" onchange="applyContextFormatFontFamily(this.value)" onmousedown="event.stopPropagation();"></select>
+        <input id="ctx-font-size" type="number" min="6" max="96" value="13" title="Размер шрифта" class="w-12 h-7 text-center text-[12px] font-bold bg-transparent border border-[#C4C7C5] rounded-md outline-none focus:border-[#0B57D0]" onchange="applyContextFormatFontSize(this.value)" onmousedown="event.stopPropagation();">
         <label id="ctx-text-color-label" title="Цвет текста" class="w-7 h-7 rounded-md hover:bg-[#F1F3F4] flex flex-col items-center justify-center cursor-pointer shrink-0 gap-0" onmousedown="event.stopPropagation();">
           <span class="text-[15px] font-extrabold leading-none text-[#1F1F1F] -mt-0.5">A</span>
           <span id="ctx-text-color-bar" class="w-4 h-[3px] bg-[#1F1F1F] rounded-full -mt-0.5"></span>
@@ -1787,7 +1781,7 @@
 
     let savedSelectionRange = null;
     let savedSelectedText = '';
-    let currentFontSizePt = 11;
+    let currentFontSizePt = 13;
     let isApplyingFontSize = false;
     let lastContextCoords = { x: 120, y: 120 };
     let contextMenuAnchor = null;   // координаты Points в контенте #editor-scroll-area
@@ -2034,7 +2028,7 @@
         tx.oncomplete = () => { db.close(); resolve(); };
         tx.onerror = () => { db.close(); reject(tx.error || new Error('IndexedDB write failed')); };
         tx.onabort = () => { db.close(); reject(tx.error || new Error('IndexedDB write aborted')); };
-        try { tx.objectStore(PERSISTENCE_STORE).put(cloneJson(value), key); }
+        try { tx.objectStore(PERSISTENCE_STORE).put(value, key); }
         catch (err) { db.close(); reject(err); }
       });
     }
@@ -2074,10 +2068,10 @@
     // Синхронное зеркало не требует отдельного сервера и защищает от reload/обновления,
     // пока асинхронная транзакция IndexedDB ещё не успела завершиться. Квота localStorage не критична.
     let localMirrorCount = 0;
+    let idbSaveCount = 0;
     function tryWriteLocalStorageSnapshot(serializable) {
       try {
         const str = JSON.stringify(serializable);
-        // Резервную копию пишем редко: при каждом сохранении это лишние 10 МБ записи.
         if (!window.indexedDB || (++localMirrorCount % 8 === 0)) {
           const oldRaw = localStorage.getItem(PERSISTENCE_KEY);
           if (oldRaw) localStorage.setItem(PERSISTENCE_BACKUP_KEY, oldRaw);
@@ -2087,16 +2081,23 @@
       } catch (err) { return false; }
     }
 
-    async function writePersistentState(payload) {
-      const serializable = payload;   // payload уже свежий клон — повторно клонировать не нужно
-      // 0) Синхронное резервное зеркало (даже если IndexedDB ещё пишется / недоступно / переполнено)
-      const syncMirrorWritten = tryWriteLocalStorageSnapshot(serializable);
+    async function writePersistentState(payload, forceMirror = false) {
+      const serializable = payload;
+      // Зеркало localStorage пишем редко (и обязательно при закрытии страницы):
+      // при 100 вкладках это десятки мегабайт на каждое сохранение.
+      const saveIndex = ++idbSaveCount;
+      // При IndexedDB зеркало не пишем на каждом сохранении: на больших документах
+      // это лишние десятки МБ. Пишем только при закрытии страницы или без IndexedDB.
+      const syncMirrorWritten = (forceMirror || !window.indexedDB)
+        ? tryWriteLocalStorageSnapshot(serializable) : true;
 
       // 1) IndexedDB
       try {
-        let existing = null;
-        try { existing = await idbReadPersistence(PERSISTENCE_MAIN_ID); } catch (err) {}
-        if (existing) { try { await idbWritePersistence(PERSISTENCE_BACKUP_ID, existing); } catch (err) {} }
+        if (saveIndex % 10 === 0) {
+          let existing = null;
+          try { existing = await idbReadPersistence(PERSISTENCE_MAIN_ID); } catch (err) {}
+          if (existing) { try { await idbWritePersistence(PERSISTENCE_BACKUP_ID, existing); } catch (err) {} }
+        }
         await idbWritePersistence(PERSISTENCE_MAIN_ID, serializable);
         persistenceSaveError = null;
         return;
@@ -2129,7 +2130,7 @@
       const id = appState.currentDocId;
       const title = appState.docTitle || 'Документ без названия';
       let snapshot;
-      try { snapshot = stateSnapshot || cloneJson(appState); } catch (err) { return; }
+      try { snapshot = stateSnapshot || appState; } catch (err) { return; }
       const existingIdx = documentsLibrary.findIndex(d => d.id === id);
       const existing = existingIdx >= 0 ? documentsLibrary[existingIdx] : {};
       const entry = Object.assign({}, existing, {
@@ -2145,21 +2146,25 @@
       else documentsLibrary.unshift(entry);
     }
 
-    async function saveAllState() {
+    async function saveAllState(forceMirror = false) {
       if (!persistenceReady) return;
       try { _serializeToTab(); } catch (err) {}
-      // Один клон состояния на весь проход сохранения (раньше было 5–6 клонов 5-МБ документа).
-      let stateClone;
-      try { stateClone = cloneJson(appState); } catch (err) { return; }
-      persistCurrentDocumentToLibrary(stateClone);
+      // Без deep clone: JSON.stringify и structured clone themselves snapshot данные один раз.
+      persistCurrentDocumentToLibrary();
+      // Текущий документ уже целиком лежит в appState — не дублируем его состояние в библиотеке.
+      const libraryPayload = documentsLibrary.map(d =>
+        d && d.id === appState.currentDocId
+          ? Object.assign({}, d, { state: null, tabCount: getAllTabs().length })
+          : d
+      );
       const payload = {
         schemaVersion: PERSISTENCE_SCHEMA_VERSION,
         savedAt: new Date().toISOString(),
-        appState: stateClone,
-        documentsLibrary: cloneJson(documentsLibrary),
-        recentlyUsedSymbols: cloneJson(recentlyUsedSymbols || [])
+        appState,
+        documentsLibrary: libraryPayload,
+        recentlyUsedSymbols: recentlyUsedSymbols || []
       };
-      await writePersistentState(payload);
+      await writePersistentState(payload, forceMirror);
       setDocumentSaveStatus(persistenceSaveError ? 'error' : 'saved');
     }
 
@@ -2167,9 +2172,13 @@
       if (!persistenceReady) return;
       setDocumentSaveStatus('saving');
       clearTimeout(persistTimer);
-      // Обычный debounce: requestIdleCallback срабатывал в паузы между буквами
-      // и запускал тяжёлое сохранение на КАЖДЫЙ символ — отсюда задержка ввода.
-      persistTimer = setTimeout(() => { saveAllState().catch(() => setDocumentSaveStatus('error')); }, 1200);
+      // Обычный debounce + сохранение только в реально свободное время браузера
+      // (без timeout, чтобы не срабатывать между нажатиями клавиш).
+      persistTimer = setTimeout(() => {
+        const run = () => { saveAllState().catch(() => setDocumentSaveStatus('error')); };
+        if (window.requestIdleCallback) requestIdleCallback(run);
+        else run();
+      }, 2000);
     }
 
     async function restorePersistentState() {
@@ -2186,7 +2195,7 @@
 
     async function flushPersistence() {
       clearTimeout(persistTimer);
-      if (persistenceReady) { try { await saveAllState(); } catch (err) {} }
+      if (persistenceReady) { try { await saveAllState(true); } catch (err) {} }
     }
 
     // Хеш больше НЕ переключает вкладки/документы: содержимое жёстко закреплено за вкладкой.
@@ -2301,7 +2310,7 @@
           const fontVariant = styles.fontVariant || 'normal';
           const fontWeight = styles.fontWeight || '600';
           const fontSize = styles.fontSize || '17px';
-          const fontFamily = styles.fontFamily || 'Nunito, sans-serif';
+          const fontFamily = styles.fontFamily || 'Arial, sans-serif';
           ctx.font = `${fontStyle} ${fontVariant} ${fontWeight} ${fontSize} ${fontFamily}`;
           textWidth = value ? ctx.measureText(value).width : 0;
         }
@@ -4433,7 +4442,7 @@
                 <span>${escapeHtml(doc.title)}</span>
                 ${doc.password ? '<span class="material-symbols-outlined text-[15px] text-[#747775]" title="Защищено паролем">lock</span>' : ''}
               </div>
-              <div class="text-[11px] text-[#747775]">Изменено: ${escapeHtml(doc.updatedAt)} · Вкладок: ${getAllTabs(doc.state?.tabs || []).length || 1}</div>
+              <div class="text-[11px] text-[#747775]">Изменено: ${escapeHtml(doc.updatedAt)} · Вкладок: ${doc.tabCount || getAllTabs(doc.state?.tabs || []).length || 1}</div>
             </div>
           </div>
           <div class="flex items-center gap-1 shrink-0">
@@ -7372,14 +7381,18 @@
     ];
 
     function renderFontOptions() {
-      const sel = document.getElementById('font-family-select');
-      if (!sel) return;
-      const current = sel.value;
       const custom = Array.isArray(appState.customFonts) ? appState.customFonts : [];
-      sel.innerHTML = STANDARD_FONTS.map(f => `<option value="${f}">${f}</option>`).join('') +
+      const html = STANDARD_FONTS.map(f => `<option value="${f}">${f}</option>`).join('') +
         (custom.length ? '<option disabled>── Свои шрифты ──</option>' : '') +
         custom.map(f => `<option value="${escapeHtml(f.name)}">${escapeHtml(f.name)}</option>`).join('');
-      if (Array.from(sel.options).some(o => o.value === current && !o.disabled)) sel.value = current;
+      ['font-family-select', 'ctx-font-family'].forEach(id => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        const current = sel.value;
+        sel.innerHTML = html;
+        if (Array.from(sel.options).some(o => o.value === current && !o.disabled)) sel.value = current;
+        else sel.value = 'Arial';
+      });
     }
 
     function loadCustomFonts() {
@@ -7812,16 +7825,16 @@
       saveSelectionSnapshot();
       syncCurrentTabContent();
       updateStatisticsDisplay();
-      currentFontSizePt = 11;
+      currentFontSizePt = 13;
       const sizeInput = document.getElementById('font-size-input');
-      if (sizeInput) sizeInput.value = 11;
+      if (sizeInput) sizeInput.value = 13;
       const ctxSizeInput = document.getElementById('ctx-font-size');
-      if (ctxSizeInput) ctxSizeInput.value = 11;
+      if (ctxSizeInput) ctxSizeInput.value = 13;
       syncTextColorButtons('#1F1F1F');
       const fontSel = document.getElementById('font-family-select');
-      if (fontSel) fontSel.value = 'Nunito';
+      if (fontSel) fontSel.value = 'Arial';
       const ctxFontSel = document.getElementById('ctx-font-family');
-      if (ctxFontSel) ctxFontSel.value = 'Nunito';
+      if (ctxFontSel) ctxFontSel.value = 'Arial';
     }
 
     function removeEmptyFormattingWrappers(root) {
