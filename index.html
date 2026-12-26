@@ -207,6 +207,26 @@
       background-color: var(--bg-pill-active);
       color: #041E49;
     }
+    /* Все кнопки панелей: белый фон и тонкая граница, как у кнопки размера кисти */
+    #formatting-toolbar button:not(.draw-swatch):not(.shape-btn),
+    #drawing-toolbar button:not(.draw-swatch):not(.shape-btn),
+    #toolbar-group-actions button,
+    #formatting-toolbar select,
+    #drawing-toolbar select {
+      background-color: #FFFFFF;
+      border: 1px solid #DADCE0;
+    }
+    #formatting-toolbar button:hover:not(.draw-swatch):not(.shape-btn),
+    #drawing-toolbar button:hover:not(.draw-swatch):not(.shape-btn) {
+      background-color: #E8EAED;
+    }
+    #formatting-toolbar button.active:not(.draw-swatch):not(.shape-btn),
+    #drawing-toolbar button.active:not(.draw-swatch):not(.shape-btn),
+    #toolbar-group-actions button.active {
+      background-color: var(--bg-pill-active);
+      border-color: #AECBFA;
+      color: #041E49;
+    }
 
     /* Menu Bar Item Styling */
     .menu-item-btn {
@@ -363,19 +383,49 @@
       margin-bottom: 2px;
       font-weight: 400;   /* список не делает текст жирным */
     }
+    @keyframes layerBlink {
+      0%, 100% { filter: none; }
+      50% { filter: invert(1); }
+    }
+    .layer-blink { animation: layerBlink 0.75s ease-in-out; }
+    /* Подсветка только границ таблицы (без закрашивания ячеек) */
+    @keyframes tableBorderBlink {
+      0%, 100% { border-color: inherit; outline-color: transparent; }
+      50% { border-color: #0B57D0 !important; outline-color: #0B57D0; }
+    }
+    .table-border-blink { animation: tableBorderBlink 0.75s ease-in-out; outline: 2px solid transparent; }
+
+    #tool-ruler-btn.active {
+      background-color: var(--bg-pill-active);
+      color: #041E49;
+      border-color: #AECBFA;
+    }
+
     .drawing-text-object {
       position: absolute;
       z-index: 20;
       min-width: 140px;
-      padding: 6px 10px;
       border: 1px dashed transparent;
       background: transparent;
       cursor: text;
+      outline: none !important;
     }
     .drawing-text-object.selected-doc-img {
       border-color: #0B57D0;
       background: rgba(11, 87, 208, 0.04);
     }
+    .drawing-text-body {
+      width: 100%;
+      height: 100%;
+      min-height: 100%;
+      padding: 6px 10px;
+      border: none !important;
+      outline: none !important;
+      background: transparent !important;
+      box-shadow: none !important;
+      cursor: text;
+    }
+    .drawing-text-object *:focus { outline: none !important; }
     .drawing-text-move {
       position: absolute;
       left: -22px;
@@ -409,10 +459,15 @@
 
     /* В режиме рисования текстовый объект должен быть выше холста, иначе его маркеры не кликаются. */
     body.drawing-mode .drawing-text-object { z-index: 10000 !important; }
+    body.drawing-mode .drawing-text-object.selected-doc-img { z-index: 10002 !important; }
     body.drawing-mode #drawing-canvas.active { z-index: 10001 !important; }
     .drawing-text-object .drawing-text-move,
     .drawing-text-object .drawing-text-handle { z-index: 10002 !important; }
-    body:not(.drawing-mode) .drawing-text-object.selected-doc-img { border-color: transparent; background: transparent; }
+    body:not(.drawing-mode) .drawing-text-object:focus,
+    body:not(.drawing-mode) .drawing-text-object.selected-doc-img {
+      border-color: #0B57D0;
+      background: rgba(11, 87, 208, 0.04);
+    }
     .drawing-text-object:not(.selected-doc-img) .drawing-text-move,
     .drawing-text-object:not(.selected-doc-img) .drawing-text-handle,
     body:not(.drawing-mode) .drawing-text-move,
@@ -1166,8 +1221,11 @@
       </div>
 
       <!-- DRAWING TOOLBAR (Paint-style, replaces formatting toolbar when "Рисование" is active) -->
-      <div id="drawing-toolbar" class="bg-[#EDF2FA] rounded-full px-3 py-1 flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar hidden">
-        <button id="tool-add-text-btn" type="button" onclick="armTextObjectPlacement()" title="Добавить текст" class="tb-btn flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold shrink-0">
+      <div id="drawing-toolbar" class="bg-[#EDF2FA] rounded-full px-3 py-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar hidden" style="justify-content: safe center;">
+        <button id="tool-ruler-btn" type="button" onclick="toggleRuler()" title="Линейка" class="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white hover:bg-[#E1E5EA] text-xs font-bold text-[#1F1F1F] border border-[#DADCE0] shrink-0 cursor-pointer">
+          <span class="material-symbols-outlined text-[16px]">straighten</span>
+        </button>
+        <button id="tool-add-text-btn" type="button" onclick="armTextObjectPlacement()" title="Добавить текст" class="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white hover:bg-[#E1E5EA] text-xs font-bold text-[#1F1F1F] border border-[#DADCE0] shrink-0 cursor-pointer">
           <span class="material-symbols-outlined text-[16px]">text_fields</span>
           <span>Добавить текст</span>
         </button>
@@ -1184,11 +1242,13 @@
 
         <div class="h-4 w-[1px] bg-[#C4C7C5] mx-0.5 shrink-0"></div>
 
-        <!-- Brushes Dropdown -->
-        <div class="relative shrink-0">
-          <button id="brush-picker-btn" type="button" onclick="toggleDrawingPopover('brush-popover', event)" title="Выбор кисти" class="tb-btn px-2 gap-1 rounded-full">
+        <!-- Brush + отдельная стрелка выбора кисти во всю высоту кнопки -->
+        <div class="relative shrink-0 flex items-stretch">
+          <button id="brush-picker-btn" type="button" onclick="selectDrawTool('brush')" title="Кисть" class="tb-btn px-2 gap-1 rounded-l-full rounded-r-none">
             <span id="active-brush-icon" class="material-symbols-outlined text-[18px]">brush</span>
             <span id="active-brush-label" class="text-xs font-bold">Кисть</span>
+          </button>
+          <button id="brush-menu-btn" type="button" onclick="toggleDrawingPopover('brush-popover', event)" title="Выбор кисти" class="tb-btn px-1 rounded-r-full rounded-l-none border-l border-[#DADCE0] hover:bg-[#D3E3FD] flex items-center">
             <span class="material-symbols-outlined text-[15px]">expand_more</span>
           </button>
         </div>
@@ -1383,6 +1443,24 @@
     <button type="button" onclick="applyUnderlineCount(3)" class="w-full text-left px-2 py-1 text-[12px] hover:bg-[#F1F3F4] rounded-md cursor-pointer multi-underline" style="--underline-count:3;">Три подчёркивания</button>
     <button type="button" onclick="applyUnderlineCount(4)" class="w-full text-left px-2 py-1 text-[12px] hover:bg-[#F1F3F4] rounded-md cursor-pointer multi-underline" style="--underline-count:4;">Четыре подчёркивания</button>
     <button type="button" onclick="applyUnderlineCount(5)" class="w-full text-left px-2 py-1 text-[12px] hover:bg-[#F1F3F4] rounded-md cursor-pointer multi-underline" style="--underline-count:5;">Пять подчёркиваний</button>
+  </div>
+
+  <!-- Линейка для режима рисования -->
+  <div id="ruler-tool" class="hidden fixed z-[90]" style="width:340px;height:96px;transform-origin:center center;">
+    <div id="ruler-angle-label" class="hidden absolute left-1/2 -translate-x-1/2 -top-9 bg-[#1F1F1F] text-white text-xs font-bold px-3 py-1 rounded-full shadow-lg whitespace-nowrap pointer-events-none">0°</div>
+    <!-- Красные направляющие линии вдоль всей ширины -->
+    <div id="ruler-guide-top" style="position:absolute;left:50%;top:24px;width:2400px;height:1px;background:#EA4335;transform:translateX(-50%);pointer-events:none;"></div>
+    <div id="ruler-guide-bottom" style="position:absolute;left:50%;top:72px;width:2400px;height:1px;background:#EA4335;transform:translateX(-50%);pointer-events:none;"></div>
+    <div class="ruler-resize-handle-v" data-side="n" title="Изменить высоту" style="position:absolute;left:50%;top:-4px;width:40px;height:8px;transform:translateX(-50%);cursor:ns-resize;"></div>
+    <div class="ruler-resize-handle-v" data-side="s" title="Изменить высоту" style="position:absolute;left:50%;bottom:-4px;width:40px;height:8px;transform:translateX(-50%);cursor:ns-resize;"></div>
+    <div id="ruler-body" style="position:absolute;left:0;right:0;top:24px;height:48px;border:1px solid #EA4335;background:rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:space-between;padding:0 16px;cursor:move;">
+      <div style="position:absolute;left:0;right:0;top:50%;height:1px;background:#EA4335;pointer-events:none;"></div>
+      <div class="ruler-resize-handle" data-side="w" title="Изменить длину" style="position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:ew-resize;"></div>
+      <button type="button" class="ruler-rot-btn" data-dir="-1" title="Повернуть мышью" style="position:relative;z-index:2;width:28px;height:28px;border-radius:50%;background:#FFFFFF;border:1px solid #EA4335;color:#EA4335;display:flex;align-items:center;justify-content:center;cursor:grab;">↺</button>
+      <span style="position:relative;z-index:2;width:24px;height:24px;border-radius:50%;border:1px solid #EA4335;color:#EA4335;display:flex;align-items:center;justify-content:center;font-size:14px;pointer-events:none;">+</span>
+      <button type="button" class="ruler-rot-btn" data-dir="1" title="Повернуть мышью" style="position:relative;z-index:2;width:28px;height:28px;border-radius:50%;background:#FFFFFF;border:1px solid #EA4335;color:#EA4335;display:flex;align-items:center;justify-content:center;cursor:grab;">↻</button>
+      <div class="ruler-resize-handle" data-side="e" title="Изменить длину" style="position:absolute;right:-4px;top:0;bottom:0;width:8px;cursor:ew-resize;"></div>
+    </div>
   </div>
 
   <!-- Ширина страницы: отдельный fixed-поповер под кнопкой на панели (не внутри тулбара) -->
@@ -1817,6 +1895,7 @@
     let drawStartX = 0;
     let drawStartY = 0;
     let drawSnapshotBeforeShape = null;
+    let drawSnapshotBeforeRulerStroke = null;
     let drawUndoStack = [];
     // Журнал операций рисования: каждый штрих/фигура/заливка = отдельный объект в слоях
     let drawOps = [];
@@ -1853,6 +1932,7 @@
       setupSelectionFontTracker();
       setupInteractiveImages();
       setupTableInteraction();
+      setupRulerDrag();
       setupTactileButtonFeedback();
       setupPinnedStatsDrag();
       loadCustomFonts();
@@ -2915,9 +2995,9 @@
       });
     }
 
-    function describeLayer(el, index) {
+    function describeLayer(el, index, tableIndex) {
       if (el && el.classList && el.classList.contains('drawing-text-object')) {
-        const bodySpan = Array.from(el.children).find(c => c.tagName === 'SPAN' && !c.className);
+        const bodySpan = el.querySelector('.drawing-text-body');
         const text = bodySpan ? bodySpan.textContent.trim() : '';
         return { icon: 'text_fields', name: text ? `Текст ${index || 1}: ${text}` : `Текст ${index || 1}` };
       }
@@ -2927,6 +3007,9 @@
       if (isTextNode || el.classList?.contains('layer-text-wrap')) return { icon: 'notes', name: short || 'Текст' };
       if (el.tagName === 'IMG') return { icon: 'image', name: 'Изображение' };
       if (el.tagName === 'CANVAS') return { icon: 'brush', name: 'Рисунок и фигуры' };
+      if (el.tagName === 'TABLE' || (el.querySelector && el.querySelector('table'))) {
+        return { icon: 'grid_on', name: 'Таблица ' + (tableIndex || 1) };
+      }
       if (el.classList.contains('pinned-text-group')) return { icon: 'push_pin', name: 'Закреплённый текст' };
       if (el.tagName === 'H1') return { icon: 'title', name: 'Заголовок 1' + (short ? ': ' + short : '') };
       if (el.tagName === 'H2') return { icon: 'title', name: 'Заголовок 2' + (short ? ': ' + short : '') };
@@ -3024,6 +3107,8 @@
       if (!editorEl) return;
       getLayerElements().forEach((node, idx) => {
         const el = node.nodeType === 3 ? wrapLayerTextNode(node) : node;
+        // Текстовые объекты держат собственный z-index выше холста, чтобы рамка была видна.
+        if (el.classList && el.classList.contains('drawing-text-object')) return;
         el.style.zIndex = String(idx + 1);
         const isPastedAbsolute = typeof el.hasAttribute === 'function' && el.hasAttribute('data-paste-absolute');
         if (el.tagName !== 'IMG' && el.tagName !== 'CANVAS' && !el.classList.contains('pinned-text-group') && !isPastedAbsolute) {
@@ -3039,6 +3124,42 @@
       }
     }
 
+    // Подсветка элемента противоположным цветом дважды за 0,5 с + прокрутка к нему.
+    function flashElement(el) {
+      const target = el.nodeType === 1 ? el : el.parentElement;
+      if (!target) return;
+      // У таблицы подсвечиваются именно границы, без изменения содержимого ячеек.
+      const isTable = target.tagName === 'TABLE';
+      const cls = isTable ? 'table-border-blink' : 'layer-blink';
+      const targets = [target];
+      if (isTable) target.querySelectorAll('td, th').forEach(c => targets.push(c));
+      targets.forEach(t => {
+        t.classList.remove('layer-blink', 'table-border-blink');
+        void t.offsetWidth;
+        t.classList.add(cls);
+        setTimeout(() => t.classList.remove(cls), 780);
+      });
+    }
+
+    function blinkLayerElement(el, allowScroll = true) {
+      if (!el) return;
+      const sa = document.getElementById('editor-scroll-area');
+      const r = el.getBoundingClientRect();
+      if (!allowScroll) {
+        flashElement(el);
+        return;
+      }
+      if (sa && r.height) {
+        const sr = sa.getBoundingClientRect();
+        const fullyVisible = r.top >= sr.top - 4 && r.bottom <= sr.bottom + 4;
+        if (!fullyVisible) {
+          const centerY = r.top - sr.top + sa.scrollTop + r.height / 2;
+          sa.scrollTo({ top: Math.max(0, centerY - sr.height / 2), behavior: 'smooth' });
+        }
+      }
+      flashElement(el);
+    }
+
     function renderLayersList() {
       const list = document.getElementById('layers-list');
       if (!list) return;
@@ -3046,7 +3167,7 @@
 
       const layers = getLayerElements();
       if (layers.length === 0) {
-        list.innerHTML = '<div class="px-2 py-8 text-center text-xs text-[#747775]">В документе пока нет объектов.</div>';
+        list.innerHTML = '';
         return;
       }
 
@@ -3057,7 +3178,9 @@
         const node = layers[i];
         const textObjects = layers.filter(n => n.nodeType === 1 && n.classList && n.classList.contains('drawing-text-object'));
         const textIndex = textObjects.indexOf(node) + 1;
-        const { icon, name } = describeLayer(node, textIndex);
+        const tables = layers.filter(n => n.nodeType === 1 && n.tagName === 'TABLE');
+        const tableIndex = tables.indexOf(node) + 1;
+        const { icon, name } = describeLayer(node, textIndex, tableIndex);
         const row = document.createElement('div');
         row.className = 'flex items-center gap-1 px-1.5 py-1 rounded-lg hover:bg-[#F1F3F4]';
         row.innerHTML = `
@@ -3069,12 +3192,20 @@
           <button type="button" class="layer-down-btn w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer shrink-0 ${i === 0 ? 'opacity-30 pointer-events-none' : ''}" title="Опустить ниже">
             <span class="material-symbols-outlined text-[15px]">arrow_downward</span>
           </button>
+          <button type="button" class="layer-eye-btn w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer shrink-0" title="Показать элемент">
+            <span class="material-symbols-outlined text-[15px]">visibility</span>
+          </button>
           <button type="button" class="layer-delete-btn w-6 h-6 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer shrink-0 text-[#D93025]" title="Удалить полностью">
             <span class="material-symbols-outlined text-[15px]">delete_forever</span>
           </button>
         `;
         row.querySelector('.layer-up-btn').onclick = (e) => { e.stopPropagation(); moveLayer(node, 1); };
         row.querySelector('.layer-down-btn').onclick = (e) => { e.stopPropagation(); moveLayer(node, -1); };
+        row.querySelector('.layer-eye-btn').onclick = (e) => {
+          e.stopPropagation();
+          const isCanvas = node.nodeType === 1 && node.tagName === 'CANVAS';
+          blinkLayerElement(node.nodeType === 1 ? node : (node.parentElement || node), !isCanvas);
+        };
         row.querySelector('.layer-delete-btn').onclick = (e) => { e.stopPropagation(); deleteLayerCompletely(node); };
         list.appendChild(row);
 
@@ -3082,6 +3213,7 @@
         if (node.nodeType === 1 && node.tagName === 'CANVAS' && drawOps.length > 0) {
           for (let j = drawOps.length - 1; j >= 0; j--) {
             const op = drawOps[j];
+            if (op && op.kind === 'stroke' && op.tool === 'eraser') continue;   // ластик не показываем в слоях
             const info = describeDrawOp(op);
             const opRow = document.createElement('div');
             opRow.className = 'flex items-center gap-1 pl-7 pr-1.5 py-0.5 rounded-lg hover:bg-[#F1F3F4]';
@@ -3095,12 +3227,19 @@
               <button type="button" class="op-down-btn w-5 h-5 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer shrink-0 ${j === 0 ? 'opacity-30 pointer-events-none' : ''}" title="Опустить ниже">
                 <span class="material-symbols-outlined text-[13px]">arrow_downward</span>
               </button>
+              <button type="button" class="op-eye-btn w-5 h-5 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer shrink-0" title="Показать элемент">
+                <span class="material-symbols-outlined text-[13px]">visibility</span>
+              </button>
               <button type="button" class="op-delete-btn w-5 h-5 rounded-full hover:bg-black/10 flex items-center justify-center cursor-pointer shrink-0 text-[#D93025]" title="Удалить полностью">
                 <span class="material-symbols-outlined text-[13px]">delete_forever</span>
               </button>
             `;
             opRow.querySelector('.op-up-btn').onclick = (e) => { e.stopPropagation(); moveDrawOp(j, 1); };
             opRow.querySelector('.op-down-btn').onclick = (e) => { e.stopPropagation(); moveDrawOp(j, -1); };
+            opRow.querySelector('.op-eye-btn').onclick = (e) => {
+              e.stopPropagation();
+              blinkLayerElement(drawCanvas, false);   // холст не прокручиваем
+            };
             opRow.querySelector('.op-delete-btn').onclick = (e) => { e.stopPropagation(); deleteDrawOpCompletely(j); };
             list.appendChild(opRow);
           }
@@ -5089,7 +5228,7 @@
     // =========================================================================
     function toggleDrawingMode(event) {
       if (event) event.stopPropagation();
-      setEditorMode(editorMode === 'draw' ? 'text' : 'draw');
+      setEditorMode('draw');   // «Рисование» всегда включает рисование, не выключает
     }
 
     function setEditorMode(mode) {
@@ -5100,6 +5239,12 @@
 
       document.body.classList.toggle('drawing-mode', mode === 'draw');
       if (mode === 'draw') {
+        drawTool = 'brush';   // вход в «Рисование» сразу включает кисть
+        updateDrawToolButtonsUI();
+        // Полностью отключаем текстовый режим листа: никакой каретки в углу быть не может.
+        editorEl.contentEditable = 'false';
+        editorEl.blur();
+        try { window.getSelection()?.removeAllRanges(); } catch (err) {}
         hideImageResizeOverlay();
         fmtToolbar?.classList.add('hidden');
         drawToolbar?.classList.remove('hidden');
@@ -5108,10 +5253,15 @@
         updateDrawingCursor();
         syncDrawingCanvasSizeAndLoad(getActiveTab());
       } else {
+        rulerVisible = false;
+        document.getElementById('ruler-tool')?.classList.add('hidden');
+        document.getElementById('tool-ruler-btn')?.classList.remove('active');
         fmtToolbar?.classList.remove('hidden');
         drawToolbar?.classList.add('hidden');
         menuDrawBtn?.classList.remove('open');
         drawCanvas?.classList.remove('active');
+        editorEl.contentEditable = 'true';
+        placeCaretInFirstLine();   // при возврате к тексту каретка в нормальной позиции
         syncCurrentTabContent();
       }
       applyLayerStacking();
@@ -5210,6 +5360,7 @@
 
       const isBrush = ['brush', 'pencil', 'marker', 'calligraphy', 'airbrush'].includes(drawTool);
       brushBtn?.classList.toggle('active', isBrush);
+      document.getElementById('brush-menu-btn')?.classList.toggle('active', isBrush);
       fillBtn?.classList.toggle('active', drawTool === 'fill');
       eraserBtn?.classList.toggle('active', drawTool === 'eraser');
       eyeBtn?.classList.toggle('active', drawTool === 'eyedropper');
@@ -5345,7 +5496,13 @@
 
     function restoreCaretAfterObjectRemoval() {
       const sel = window.getSelection();
+      if (editorMode === 'draw') {
+        // В режиме рисования после удаления всех объектов каретка не должна торчать в углу листа.
+        try { editorEl.blur(); sel?.removeAllRanges(); } catch (err) {}
+        return;
+      }
       if (sel && sel.anchorNode && editorEl.contains(sel.anchorNode)) return;
+      ensureDocumentFirstLine();
       placeCaretInFirstLine();
     }
 
@@ -5372,6 +5529,7 @@
       drawOps.splice(index, 1);
       replayDrawOps();
       renderLayersList();
+      restoreCaretAfterObjectRemoval();
       syncCurrentTabContent();
       scheduleSave();
       showToast('Объект удалён полностью');
@@ -5385,7 +5543,134 @@
       if (isLayersPanelOpen()) renderLayersList();
     }
 
+    let rulerAngle = 0;
+    let rulerVisible = false;
+    let rulerDrag = null;
+    let rulerToastTimer = null;
+
+    function applyRulerTransform() {
+      const el = document.getElementById('ruler-tool');
+      if (!el) return;
+      el.style.transform = `rotate(${rulerAngle}deg)`;
+      const label = document.getElementById('ruler-angle-label');
+      if (label) label.style.transform = `translateX(-50%) rotate(${-rulerAngle}deg)`;
+    }
+
+    function showRulerAngleToast() {
+      const label = document.getElementById('ruler-angle-label');
+      if (!label) return;
+      label.textContent = `${rulerAngle}°`;
+      label.classList.remove('hidden');
+      clearTimeout(rulerToastTimer);
+      rulerToastTimer = setTimeout(() => label.classList.add('hidden'), 1300);
+    }
+
+    function toggleRuler() {
+      rulerVisible = !rulerVisible;
+      const el = document.getElementById('ruler-tool');
+      if (!el) return;
+      el.classList.toggle('hidden', !rulerVisible);
+      document.getElementById('tool-ruler-btn')?.classList.toggle('active', rulerVisible);
+      if (rulerVisible) {
+        rulerAngle = 0;
+        textPlacementArmed = false;
+        editorEl.blur();   // линейка — инструмент рисования, не текст
+        const rect = editorEl.getBoundingClientRect();
+        el.style.left = `${Math.max(8, rect.left + rect.width / 2 - 170)}px`;
+        el.style.top = `${Math.max(8, Math.min(window.innerHeight - 120, rect.top + 120))}px`;
+        applyRulerTransform();
+      }
+    }
+
+    function setupRulerDrag() {
+      const el = document.getElementById('ruler-tool');
+      const body = document.getElementById('ruler-body');
+      if (!el || !body) return;
+      el.addEventListener('mousedown', (e) => {
+        const rotateBtn = e.target.closest('.ruler-rot-btn');
+        const resizeHandle = e.target.closest('.ruler-resize-handle');
+        const r = el.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        e.preventDefault();
+        e.stopPropagation();
+        if (rotateBtn) {
+          // Поворот только при зажатии и движении мыши, шаг 10°.
+          rulerDrag = {
+            mode: 'rotate',
+            startAngle: Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI,
+            baseAngle: rulerAngle,
+            lastShown: rulerAngle
+          };
+        } else if (resizeHandle) {
+          rulerDrag = {
+            mode: 'resize',
+            side: resizeHandle.dataset.side,
+            startX: e.clientX,
+            baseWidth: parseFloat(el.style.width) || 340,
+            baseLeft: parseFloat(el.style.left) || 0
+          };
+        } else if (e.target.closest('.ruler-resize-handle-v')) {
+          rulerDrag = {
+            mode: 'resizeV',
+            side: e.target.closest('.ruler-resize-handle-v').dataset.side,
+            startY: e.clientY,
+            baseH: parseFloat(el.style.height) || 96,
+            baseTop: parseFloat(el.style.top) || 0
+          };
+        } else if (e.target.closest('#ruler-body')) {
+          rulerDrag = {
+            mode: 'move',
+            startX: e.clientX,
+            startY: e.clientY,
+            left: parseFloat(el.style.left) || 0,
+            top: parseFloat(el.style.top) || 0
+          };
+        }
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!rulerDrag) return;
+        if (rulerDrag.mode === 'move') {
+          el.style.left = `${rulerDrag.left + e.clientX - rulerDrag.startX}px`;
+          el.style.top = `${rulerDrag.top + e.clientY - rulerDrag.startY}px`;
+        } else if (rulerDrag.mode === 'resize') {
+          const delta = e.clientX - rulerDrag.startX;
+          const w = Math.max(160, Math.min(1400, rulerDrag.baseWidth + (rulerDrag.side === 'e' ? delta : -delta)));
+          el.style.width = `${Math.round(w)}px`;
+          if (rulerDrag.side === 'w') el.style.left = `${Math.round(rulerDrag.baseLeft + rulerDrag.baseWidth - w)}px`;
+        } else if (rulerDrag.mode === 'resizeV') {
+          const delta = e.clientY - rulerDrag.startY;
+          const h = Math.max(60, Math.min(300, rulerDrag.baseH + (rulerDrag.side === 's' ? delta : -delta)));
+          el.style.height = `${Math.round(h)}px`;
+          if (rulerDrag.side === 'n') el.style.top = `${Math.round(rulerDrag.baseTop + rulerDrag.baseH - h)}px`;
+          const bodyTop = Math.round((h - 48) / 2);
+          const b = document.getElementById('ruler-body');
+          if (b) b.style.top = `${bodyTop}px`;
+          const gt = document.getElementById('ruler-guide-top');
+          const gb = document.getElementById('ruler-guide-bottom');
+          if (gt) gt.style.top = `${bodyTop}px`;
+          if (gb) gb.style.top = `${bodyTop + 48}px`;
+        } else if (rulerDrag.mode === 'rotate') {
+          const r = el.getBoundingClientRect();
+          const cx = r.left + r.width / 2;
+          const cy = r.top + r.height / 2;
+          const cur = Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI;
+          let diff = cur - rulerDrag.startAngle;
+          if (diff > 180) diff -= 360;
+          if (diff < -180) diff += 360;
+          const snapped = Math.round((rulerDrag.baseAngle + diff) / 10) * 10;
+          if (snapped !== rulerAngle) {
+            rulerAngle = snapped;
+            applyRulerTransform();
+            showRulerAngleToast();
+          }
+        }
+      });
+      window.addEventListener('mouseup', () => { rulerDrag = null; });
+    }
+
     let textPlacementArmed = false;
+    let lastTextObjectCreatedAt = 0;
     let textObjectDrag = null;
     let textPlacementDrag = null;
     let textPlacementBox = null;
@@ -5450,14 +5735,30 @@
       textPlacementArmed = false;
       updateTextPlacementButtonUI();
       editorEl.style.cursor = '';
-      createDrawingTextObject(left, top, width, height);
+      lastTextObjectCreatedAt = Date.now();   // клик, завершивший протяжку, не снимает выделение новой рамки
+      const created = createDrawingTextObject(left, top, width, height);
       selectDrawTool('cursor');
+      created.classList.add('selected-doc-img');
+    }
+
+    function focusTextObjectBody(obj) {
+      if (!obj) return;
+      const bodySpan = obj.querySelector('.drawing-text-body');
+      if (!bodySpan) return;
+      bodySpan.focus();
+      const r = document.createRange();
+      r.selectNodeContents(bodySpan);
+      r.collapse(false);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
     }
 
     function createDrawingTextObject(x, y, width, height) {
       const obj = document.createElement('div');
       obj.className = 'drawing-text-object selected-doc-img';
-      obj.contentEditable = 'true';
+      obj.contentEditable = 'false';   // внешняя рамка НЕ разбивается при Enter
+      obj.tabIndex = 0;
       obj.style.left = `${Math.max(0, Math.round(x))}px`;
       obj.style.top = `${Math.max(0, Math.round(y))}px`;
       if (width && height) {
@@ -5471,7 +5772,11 @@
       handle.textContent = 'open_with';
       handle.title = 'Переместить текст';
       obj.appendChild(handle);
-      const body = document.createElement('span');
+      const body = document.createElement('div');
+      body.className = 'drawing-text-body';
+      body.contentEditable = 'true';
+      body.tabIndex = 0;
+      body.textContent = '\u200B';   // невидимый символ, чтобы каретка была точно внутри границ
       obj.appendChild(body);
 
       // Рамка меняет размер сама, размер шрифта текста не трогается.
@@ -5482,6 +5787,7 @@
         h.addEventListener('mousedown', (e) => {
           e.preventDefault();
           e.stopPropagation();
+          focusTextObjectBody(obj);
           textObjectDrag = {
             obj,
             resize: side,
@@ -5511,6 +5817,13 @@
         };
       });
 
+      obj.addEventListener('mousedown', (e) => {
+        if (e.target === body || body.contains(e.target)) {
+          e.stopPropagation();
+          obj.classList.add('selected-doc-img');
+          body.focus();
+        }
+      });
       obj.addEventListener('click', (e) => {
         e.stopPropagation();
         obj.classList.add('selected-doc-img');
@@ -5520,13 +5833,7 @@
       textPlacementArmed = false;
       document.body.classList.remove('text-placement');
       updateTextPlacementButtonUI();
-      obj.focus();
-      const range = document.createRange();
-      range.selectNodeContents(body);
-      range.collapse(false);
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(range);
+      focusTextObjectBody(obj);
       syncCurrentTabContent();
       scheduleSave();
       return obj;
@@ -5556,7 +5863,18 @@
 
       drawCanvas.addEventListener('mousedown', (e) => {
         if (editorMode !== 'draw' || e.button !== 0) return;
-        if (drawTool === 'cursor') return;   // курсор не рисует — только выделяет объекты
+        if (drawTool === 'cursor') {
+          // Холст выше объектов, поэтому проверяем попадание по координатам вручную.
+          const hit = Array.from(editorEl.querySelectorAll('.drawing-text-object')).find(o => {
+            const r = o.getBoundingClientRect();
+            return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+          });
+          editorEl.querySelectorAll('.drawing-text-object.selected-doc-img').forEach(o => {
+            if (o !== hit) o.classList.remove('selected-doc-img');
+          });
+          if (hit) hit.classList.add('selected-doc-img');
+          return;
+        }
         const pos = getCanvasPos(e);
 
         if (drawTool === 'eyedropper') {
@@ -5591,6 +5909,11 @@
           currentDrawOp = { kind: 'airbrush', color: drawColor, size: drawSize, dots: [] };
           sprayAirbrush(pos.x, pos.y);
           return;
+        }
+
+        if (rulerVisible) {
+          try { drawSnapshotBeforeRulerStroke = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height); }
+          catch (err) { drawSnapshotBeforeRulerStroke = null; }
         }
 
         currentDrawOp = {
@@ -5628,6 +5951,25 @@
 
         if (drawTool === 'airbrush') {
           sprayAirbrush(pos.x, pos.y);
+          return;
+        }
+
+        if (rulerVisible && currentDrawOp && currentDrawOp.points) {
+          // Штрих выравнивается по углу линейки (как в ibis Paint X).
+          const start = currentDrawOp.points[0];
+          const rad = rulerAngle * Math.PI / 180;
+          const len = (pos.x - start.x) * Math.cos(rad) + (pos.y - start.y) * Math.sin(rad);
+          const ex = start.x + len * Math.cos(rad);
+          const ey = start.y + len * Math.sin(rad);
+          currentDrawOp.points = [start, { x: ex, y: ey }];
+          if (drawSnapshotBeforeRulerStroke) drawCtx.putImageData(drawSnapshotBeforeRulerStroke, 0, 0);
+          drawCtx.save();
+          applyBrushContextStyle(drawCtx);
+          drawCtx.beginPath();
+          drawCtx.moveTo(start.x, start.y);
+          drawCtx.lineTo(ex, ey);
+          drawCtx.stroke();
+          drawCtx.restore();
           return;
         }
 
@@ -7593,7 +7935,12 @@
 
     function updateToolbarActiveStates() {
       const sel = window.getSelection();
-      if (!sel || !editorEl.contains(sel.anchorNode)) return;
+      if (!sel || !editorEl.contains(sel.anchorNode) || editorMode === 'draw') {
+        syncTextColorButtons('#1F1F1F');
+        const bar = document.getElementById('bg-color-bar');
+        if (bar) bar.style.backgroundColor = 'transparent';
+        return;
+      }
 
       const states = [
         ['btn-bold', 'bold'],
@@ -7954,13 +8301,13 @@
     }
 
     editorEl.addEventListener('click', (e) => {
-      if (editorMode === 'draw' && drawTool === 'cursor') {
-        const objEl = e.target && e.target.closest ? e.target.closest('.drawing-text-object') : null;
-        editorEl.querySelectorAll('.drawing-text-object.selected-doc-img').forEach(o => {
-          if (o !== objEl) o.classList.remove('selected-doc-img');
-        });
-        if (objEl) objEl.classList.add('selected-doc-img');
-      }
+      if (Date.now() - lastTextObjectCreatedAt < 400) return;
+      if (editorMode === 'draw') return;   // в рисовании выделение текстовых объектов ведёт холст
+      const textObjEl = e.target && e.target.closest ? e.target.closest('.drawing-text-object') : null;
+      editorEl.querySelectorAll('.drawing-text-object.selected-doc-img').forEach(o => {
+        if (o !== textObjEl) o.classList.remove('selected-doc-img');
+      });
+      if (textObjEl) textObjEl.classList.add('selected-doc-img');
       const anchor = e.target && e.target.closest ? e.target.closest('a') : null;
       if (!anchor || !editorEl.contains(anchor)) return;
       const href = anchor.getAttribute('href');
@@ -8029,6 +8376,12 @@
         lastEditWasMove = false;
         if (revertTableCellOverflow(e)) return;   // текст в ячейке не может выходить за границы
         detectParenList();
+        if (editorMode === 'draw') {
+          const a = e.target && e.target.closest ? e.target.closest('.drawing-text-object') : null;
+          if (a && document.activeElement !== a && !a.contains(document.activeElement)) {
+            a.focus();   // не даём фокусу уйти из поля после символа
+          }
+        }
         // Лёгкий путь: тяжёлая сериализация/статистика/история — после паузы.
         scheduleSave();
         scheduleEditFlush();
@@ -8071,7 +8424,21 @@
           if (anchor) {
             e.preventDefault();
             e.stopPropagation();
-            document.execCommand('insertHTML', false, '<br>');
+            const bodySpan = anchor.querySelector('.drawing-text-body');
+            const sel = window.getSelection();
+            const br = document.createElement('br');
+            if (bodySpan && sel && sel.rangeCount > 0 && bodySpan.contains(sel.anchorNode)) {
+              const r = sel.getRangeAt(0);
+              r.deleteContents();
+              r.insertNode(br);
+              r.setStartAfter(br);
+              r.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(r);
+            } else if (bodySpan) {
+              bodySpan.appendChild(br);
+            }
+            focusTextObjectBody(anchor);   // каретка остаётся на новой строке внутри границ
             scheduleEditFlush();
             scheduleSave();
             return;
@@ -8969,17 +9336,7 @@
       if (!textObjectDrag) return;
       const d = textObjectDrag;
       textObjectDrag = null;
-      if (d.obj && editorEl.contains(d.obj)) {
-        const bodySpan = Array.from(d.obj.children).find(c => c.tagName === 'SPAN' && !c.className);
-        if (bodySpan) {
-          const r = document.createRange();
-          r.selectNodeContents(bodySpan);
-          r.collapse(false);
-          const sel = window.getSelection();
-          sel.removeAllRanges();
-          sel.addRange(r);
-        }
-      }
+      if (d.obj && editorEl.contains(d.obj)) focusTextObjectBody(d.obj);
       syncCurrentTabContent();
       scheduleSave();
     });
