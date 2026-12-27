@@ -473,6 +473,20 @@
     body:not(.drawing-mode) .drawing-text-move,
     body:not(.drawing-mode) .drawing-text-handle { display: none; }
 
+    /* Чёткие границы изображения: картинка в потоке текста, не перекрывает строки. */
+    #document-sheet.strict-image-bounds img:not(#drawing-canvas):not(.page-break-gap) {
+      position: relative !important;
+      left: auto !important;
+      top: auto !important;
+      right: auto !important;
+      bottom: auto !important;
+      z-index: auto !important;
+      display: block !important;
+      margin-top: 8px !important;
+      margin-bottom: 8px !important;
+      max-width: 100% !important;
+    }
+
     /* Несколько подчёркиваний: каждая линия отдельная, следующая строка не наезжает. */
     .multi-underline {
       position: relative;
@@ -527,6 +541,11 @@
     #document-sheet table.table-selected {
       outline: 2px solid #0B57D0;
       outline-offset: 2px;
+    }
+    #table-bottom-menu button {
+      height: 36px;
+      transform: none !important;
+      animation: none !important;
     }
     #document-sheet img {
       max-width: 100%;
@@ -771,8 +790,12 @@
       min-width: 0;
       margin-left: 0;
       margin-right: 0;
-      padding: 7px 12px;
-      border-radius: 8px;
+      padding: 8px 12px;
+      margin: 2px 4px;
+      width: calc(100% - 8px);
+      border-radius: 12px;
+      border: 1px solid #DADCE0;
+      background-color: #FFFFFF;
       font-size: 14px;
       font-weight: 500;
       line-height: 20px;
@@ -781,10 +804,11 @@
       transition: background-color 0.15s ease;
     }
     .tab-row:hover {
-      background-color: #F1F3F4;
+      background-color: #EEF2FA;
     }
     .tab-row.active {
       background-color: var(--bg-pill-active);
+      border-color: #AECBFA;
       color: #041E49;
     }
     .tab-row .tab-icon-btn {
@@ -986,6 +1010,10 @@
                 <label class="dropdown-option cursor-pointer select-none" onclick="event.stopPropagation()">
                   <span>Подчёркивать ошибки:</span>
                   <input id="view-spell-checkbox" type="checkbox" checked onchange="toggleSpellUnderlines(this.checked)" class="accent-[#0B57D0] w-4 h-4 cursor-pointer">
+                </label>
+                <label class="dropdown-option cursor-pointer select-none" onclick="event.stopPropagation()">
+                  <span>Коллизия изображений:</span>
+                  <input id="view-strict-images-checkbox" type="checkbox" onchange="toggleStrictImageBounds(this.checked)" class="accent-[#0B57D0] w-4 h-4 cursor-pointer">
                 </label>
                 <div id="view-resize-step-btn" class="dropdown-option relative" onclick="openResizeStepMenu(event)">
                   <span class="flex items-center gap-2.5"><span class="material-symbols-outlined text-[18px]">straighten</span>Изменение размера</span>
@@ -1436,6 +1464,10 @@
 
   <div id="app-toast" class="hidden fixed left-1/2 -translate-x-1/2 bottom-8 z-[130] bg-[#1F1F1F] text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg pointer-events-none max-w-[90vw] text-center"></div>
 
+  <div id="table-bottom-menu" class="hidden fixed z-[61] bg-white border border-[#E1E5EA] rounded-xl shadow-xl py-1 w-[170px]" onclick="event.stopPropagation()">
+    <button type="button" id="table-add-cell-btn" class="dropdown-option w-full text-left">Добавить ячейку</button>
+  </div>
+
   <div id="underline-count-menu" class="hidden fixed z-[75] w-[260px] bg-white border border-[#E1E5EA] rounded-2xl shadow-xl p-2" onclick="event.stopPropagation()">
     <div class="px-2 pb-1.5 text-[11px] font-bold text-[#1F1F1F]">Количество подчёркиваний</div>
     <button type="button" onclick="applyUnderlineCount(1)" class="w-full text-left px-2 py-1 text-[12px] hover:bg-[#F1F3F4] rounded-md cursor-pointer" style="text-decoration: underline;">Одно подчёркивание</button>
@@ -1838,6 +1870,7 @@
       imageResizeStepMm: 5,
       imageSizeAutocorrect: true,
       spellUnderlines: true,
+      strictImageBounds: false,
       customDictionary: [],
       ignoredWords: [],
       customFonts: [],
@@ -1932,6 +1965,7 @@
       setupSelectionFontTracker();
       setupInteractiveImages();
       setupTableInteraction();
+      setupTableAddCell();
       setupRulerDrag();
       setupTactileButtonFeedback();
       setupPinnedStatsDrag();
@@ -1965,7 +1999,7 @@
       // Capture-фаза: отклик срабатывает даже если обработчик кнопки зовёт stopPropagation().
       document.addEventListener('click', (e) => {
         const btn = e.target && e.target.closest ? e.target.closest('button, .tb-btn, .menu-item-btn') : null;
-        if (!btn || btn.closest('#drawing-toolbar')) return;   /* кнопки «Рисование» не прыгают */
+        if (!btn || btn.closest('#drawing-toolbar') || btn.closest('#table-bottom-menu')) return;   /* кнопки «Рисование» и меню таблицы не прыгают */
         btn.classList.remove('is-clicked-pop');
         void btn.offsetWidth;
         btn.classList.add('is-clicked-pop');
@@ -2499,6 +2533,7 @@
       if (autocorrectCheckbox) autocorrectCheckbox.checked = appState.imageSizeAutocorrect !== false;
       const spellCheckbox = document.getElementById('view-spell-checkbox');
       if (spellCheckbox) spellCheckbox.checked = appState.spellUnderlines !== false;
+      applyStrictImageBounds();
       // Убираем следы прежней авто-подгонки строк изображений.
       editorEl.querySelectorAll('[data-pasted-image-row]').forEach(el => {
         el.style.whiteSpace = '';
@@ -3388,6 +3423,24 @@
       return container;
     }
 
+    // Экранные координаты каретки — чтобы вставка по Ctrl+V шла именно в неё.
+    function getCaretScreenPoint() {
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !editorEl.contains(sel.anchorNode)) return null;
+      const r = sel.getRangeAt(0).cloneRange();
+      r.collapse(true);
+      let rect = r.getBoundingClientRect();
+      if (!rect.width && !rect.height) {
+        const probe = document.createElement('span');
+        probe.textContent = '\u200B';
+        r.insertNode(probe);
+        rect = probe.getBoundingClientRect();
+        probe.remove();
+      }
+      if (!rect.top && !rect.left) return null;
+      return { x: rect.left, y: rect.top };
+    }
+
     function insertImageFromData(imgData, coords = null) {
       if (!imgData || !imgData.src) return;
       // Сохраняем каретку до вставки, чтобы изображение не «приклеивало» её к себе
@@ -3513,7 +3566,7 @@
                 const blob = await item.getType(imgType);
                 const reader = new FileReader();
                 reader.onload = (ev) => {
-                  insertImageFromData({ src: ev.target.result, width: '320px', height: 'auto' }, lastContextCoords);
+                  insertImageFromData({ src: ev.target.result, width: '320px', height: 'auto' }, getCaretScreenPoint() || lastContextCoords);
                 };
                 reader.readAsDataURL(blob);
                 return;
@@ -3747,6 +3800,7 @@
         document.getElementById('page-width-panel')?.classList.add('hidden');
         document.getElementById('dev-export-menu')?.classList.add('hidden');
         document.getElementById('underline-count-menu')?.classList.add('hidden');
+        document.getElementById('table-bottom-menu')?.classList.add('hidden');
         document.getElementById('text-color-popover')?.classList.add('hidden');
         document.getElementById('bg-color-popover')?.classList.add('hidden');
         document.getElementById('brush-popover')?.classList.add('hidden');
@@ -4500,6 +4554,7 @@
         imageResizeStepMm: appState.imageResizeStepMm == null ? 5 : (appState.imageResizeStepMm || 0),
         imageSizeAutocorrect: appState.imageSizeAutocorrect !== false,
         spellUnderlines: appState.spellUnderlines !== false,
+        strictImageBounds: !!appState.strictImageBounds,
         customDictionary: Array.isArray(appState.customDictionary) ? appState.customDictionary : [],
         ignoredWords: Array.isArray(appState.ignoredWords) ? appState.ignoredWords : [],
         customFonts: Array.isArray(appState.customFonts) ? appState.customFonts : [],
@@ -7915,6 +7970,18 @@
       const items = getTargetListItems();
       try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
       if (!items.length) {
+        const anchor = sel && sel.anchorNode;
+        const block = anchor && (anchor.nodeType === 3 ? anchor.parentElement : anchor);
+        const resumeP = block && block.closest ? block.closest('p[data-resume-list]') : null;
+        const resumeList = resumeP ? document.getElementById(resumeP.dataset.resumeList) : null;
+        if (resumeP && resumeList && editorEl.contains(resumeList) &&
+            (type === 'ol' ? resumeList.tagName === 'OL' : resumeList.tagName === 'UL') &&
+            appendToResumeList(resumeP, sel)) {
+          syncCurrentTabContent();
+          updateToolbarActiveStates();
+          scheduleSave();
+          return;
+        }
         document.execCommand(type === 'ol' ? 'insertOrderedList' : 'insertUnorderedList');
         normalizeListStructure();
       } else {
@@ -8054,6 +8121,62 @@
       syncCurrentTabContent();
     }
 
+    // Размер шрифта для выделения, затрагивающего списки: правим каждый пункт отдельно,
+    // чтобы не создавались дублирующиеся пустые <li>. Маркер масштабируется вместе с текстом.
+    function applyFontSizeToBlocks(range, blocks, parsed) {
+      const tasks = [];
+      for (const block of blocks) {
+        const sub = document.createRange();
+        const startsInside = block.contains(range.startContainer);
+        const endsInside = block.contains(range.endContainer);
+        if (startsInside) sub.setStart(range.startContainer, range.startOffset);
+        else sub.setStart(block, 0);
+        if (endsInside) sub.setEnd(range.endContainer, range.endOffset);
+        else sub.setEnd(block, block.childNodes.length);
+        tasks.push({
+          block,
+          startContainer: sub.startContainer, startOffset: sub.startOffset,
+          endContainer: sub.endContainer, endOffset: sub.endOffset,
+          full: (sub.startContainer === block && sub.startOffset === 0 &&
+                 sub.endContainer === block && sub.endOffset === block.childNodes.length) ||
+                (block.textContent.length > 0 && sub.toString() === block.textContent)
+        });
+      }
+      for (let i = tasks.length - 1; i >= 0; i--) {
+        const t = tasks[i];
+        const normalizeInner = (root) => {
+          root.querySelectorAll('span[style*="font-size"], font[size]').forEach(inner => {
+            if (inner.style && inner.style.fontSize) inner.style.fontSize = `${parsed}pt`;
+            if (inner.tagName === 'FONT' && inner.hasAttribute('size')) inner.removeAttribute('size');
+          });
+        };
+        if (t.full) {
+          t.block.style.fontSize = `${parsed}pt`;
+          normalizeInner(t.block);
+        } else {
+          const sub = document.createRange();
+          sub.setStart(t.startContainer, t.startOffset);
+          sub.setEnd(t.endContainer, t.endOffset);
+          const frag = sub.extractContents();
+          const span = document.createElement('span');
+          span.style.fontSize = `${parsed}pt`;
+          span.appendChild(frag);
+          sub.insertNode(span);
+          normalizeInner(span);
+        }
+      }
+      try {
+        const first = tasks[0].block, last = tasks[tasks.length - 1].block;
+        const nr = document.createRange();
+        nr.setStart(first, 0);
+        nr.setEnd(last, last.childNodes.length);
+        savedSelectionRange = nr.cloneRange();
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(nr);
+      } catch (err) {}
+    }
+
     function applyContextFormatFontSize(val) {
       if (!savedSelectionRange || savedSelectionRange.collapsed) return;
       editorEl.focus();
@@ -8091,6 +8214,17 @@
         savedSelectionRange = nr.cloneRange();
         try { const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(nr.cloneRange()); } catch (err) {}
         syncCurrentTabContent();
+        return;
+      }
+
+      // Для выделения в списке/нескольких абзацах нельзя вырезать один общий фрагмент:
+      // это рождает лишние пустые пункты. Обрабатываем каждый блок отдельно.
+      const blocks = Array.from(editorEl.querySelectorAll('li, p, h1, h2, h3, td, th')).filter(b => {
+        if (b.querySelector('li, p, div, h1, h2, h3, table, ul, ol')) return false;
+        try { return workRange.intersectsNode(b); } catch (err) { return false; }
+      });
+      if (blocks.length > 1 || (blocks.length === 1 && blocks[0].tagName === 'LI')) {
+        applyFontSizeToBlocks(workRange, blocks, parsed);
         return;
       }
 
@@ -8355,6 +8489,7 @@
       const block = anchor && anchor.closest ? anchor.closest('p, div') : null;
       if (!block || block.parentElement !== editorEl || block.querySelector('ul, ol')) return;
       const text = block.textContent;
+      if (block.dataset.resumeList && appendToResumeList(block, sel)) return;
       const isParen = /^\d+\)\s?$/.test(text);
       const isDot = /^\d+\.\s?$/.test(text);
       if (!isParen && !isDot) return;
@@ -8369,6 +8504,91 @@
       sel.removeAllRanges();
       sel.addRange(r);
       updateToolbarActiveStates();
+    }
+
+    // ===== Вложенные списки: Tab и два Backspace =====
+    function getTopList(list) {
+      let cur = list;
+      while (cur && cur.parentElement && cur.parentElement.tagName === 'LI') {
+        cur = cur.parentElement.parentElement;
+      }
+      return cur;
+    }
+
+    function ensureListId(list) {
+      const top = getTopList(list);
+      if (!top.id) top.id = 'list-' + Math.random().toString(36).slice(2, 9);
+      return top.id;
+    }
+
+    function setCaretAtStart(el) {
+      const r = document.createRange();
+      r.setStart(el, 0);
+      r.collapse(true);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
+    }
+
+    function indentListItem(li) {
+      const list = li.parentElement;
+      if (!list || !/^(UL|OL)$/.test(list.tagName)) return;
+      let prev = li.previousElementSibling;
+      while (prev && prev.tagName !== 'LI') prev = prev.previousElementSibling;
+      let hostLi = prev;
+      if (!hostLi) {
+        hostLi = document.createElement('li');
+        list.insertBefore(hostLi, li);
+      }
+      let nested = Array.from(hostLi.children).find(c => c.tagName === list.tagName);
+      if (!nested) {
+        nested = document.createElement(list.tagName.toLowerCase());
+        if (list.className) nested.className = list.className;
+        hostLi.appendChild(nested);
+      }
+      nested.appendChild(li);
+      li.dataset.tabIndented = '1';
+      restoreCaretInListItem(li);
+    }
+
+    function restoreCaretInListItem(li) {
+      const r = document.createRange();
+      r.selectNodeContents(li);
+      r.collapse(false);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
+    }
+
+    function outdentListItem(li) {
+      const nested = li.parentElement;
+      if (!nested || !/^(UL|OL)$/.test(nested.tagName)) return false;
+      const hostLi = nested.parentElement;
+      if (!hostLi || hostLi.tagName !== 'LI') return false;
+      const outer = hostLi.parentElement;
+      outer.insertBefore(li, hostLi.nextSibling);
+      delete li.dataset.tabIndented;
+      if (!nested.children.length) nested.remove();
+      restoreCaretInListItem(li);
+      return true;
+    }
+
+    // Продолжить прежний (не-tab) список из начала обычной строки.
+    function appendToResumeList(block, sel) {
+      const id = block && block.dataset ? block.dataset.resumeList : null;
+      const list = id ? document.getElementById(id) : null;
+      if (!list || !editorEl.contains(list) || !/^(OL|UL)$/.test(list.tagName)) return false;
+      const li = document.createElement('li');
+      list.appendChild(li);
+      block.remove();
+      const r = document.createRange();
+      r.selectNodeContents(li);
+      r.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(r);
+      return true;
     }
 
     function setupEditorTabAndLists() {
@@ -8449,9 +8669,11 @@
           const sel = window.getSelection();
           const anchor = sel && sel.anchorNode;
           const el = anchor && anchor.nodeType === 3 ? anchor.parentElement : anchor;
-          if (el && el.closest && el.closest('li')) {
-            // В списке Tab/Shift+Tab меняет уровень вложенности — маркер едет вместе с текстом.
-            document.execCommand(e.shiftKey ? 'outdent' : 'indent');
+          const li = el && el.closest ? el.closest('li') : null;
+          if (li && li.parentElement && /^(UL|OL)$/.test(li.parentElement.tagName)) {
+            // Tab создаёт вложенный уровень с собственным номером, Shift+Tab выводит обратно.
+            if (e.shiftKey) outdentListItem(li);
+            else indentListItem(li);
           } else {
             // Один символ (em space): backspace удаляет отступ за одно нажатие.
             document.execCommand('insertText', false, '\u2003');
@@ -8465,24 +8687,63 @@
           const anchor = sel && sel.anchorNode;
           const el = anchor && anchor.nodeType === 3 ? anchor.parentElement : anchor;
           const li = el && el.closest ? el.closest('li') : null;
-          // На пустой новой строке списка убираем только этот пункт — остальной список жив.
+          const addedCell = el && el.closest ? el.closest('td[data-added-cell="1"]') : null;
+          if (addedCell && sel.isCollapsed && !addedCell.textContent.trim()) {
+            e.preventDefault();
+            e.stopPropagation();
+            const row = addedCell.parentElement;
+            const colIdx = addedCell.cellIndex;
+            const aboveRow = row && row.previousElementSibling;
+            const prev = aboveRow && aboveRow.cells ? aboveRow.cells[colIdx] || aboveRow.cells[aboveRow.cells.length - 1] : null;
+            addedCell.removeAttribute('data-added-cell');
+            addedCell.innerHTML = '<br>';
+            // Пустой добавленный слой убираем целиком, чтобы таблица оставалась ровной.
+            const rowEmpty = row && Array.from(row.cells).every(c => !c.textContent.trim());
+            if (row && row.hasAttribute('data-added-row') && rowEmpty) row.remove();
+            const target = rowEmpty && prev ? prev : addedCell;
+            const r = document.createRange();
+            r.selectNodeContents(target);
+            r.collapse(false);
+            sel.removeAllRanges();
+            sel.addRange(r);
+            syncCurrentTabContent();
+            scheduleSave();
+            return;
+          }
+          // После Tab: первый Backspace убирает только номер на новой строке,
+          // второй — возвращает каретку к началу строки (стандартная позиция).
+          const draft = el && el.closest ? el.closest('p.list-outdent-draft') : null;
+          if (draft && sel.isCollapsed && !draft.textContent.trim()) {
+            e.preventDefault();
+            draft.classList.remove('list-outdent-draft');
+            draft.style.paddingLeft = '';
+            setCaretAtStart(draft);
+            scheduleEditFlush();
+            scheduleSave();
+            return;
+          }
           if (li && sel.isCollapsed && !li.querySelector('ul, ol') && !li.textContent.trim()) {
             e.preventDefault();
             const list = li.parentElement;
-            const afterList = list ? list.nextSibling : li.nextSibling;
-            const parent = list && list.parentElement ? list.parentElement : editorEl;
-            // Пустой пункт просто превращается в обычную строку на том же месте —
-            // каретка остаётся здесь, а не прыгает в строку наверх.
+            const outerLi = list && list.parentElement && list.parentElement.tagName === 'LI' ? list.parentElement : null;
+            const rootList = getTopList(list);
             const paragraph = document.createElement('p');
             paragraph.innerHTML = '<br>';
+            paragraph.dataset.resumeList = ensureListId(rootList);
+            if (outerLi) {
+              // Шаг 1: убрать номер вложенного списка, оставив строку с отступом.
+              paragraph.classList.add('list-outdent-draft');
+              paragraph.style.paddingLeft = '40px';
+              rootList.parentNode.insertBefore(paragraph, rootList.nextSibling);
+            } else {
+              // Верхний уровень: убрать номер и поставить каретку в начало строки.
+              const afterList = rootList ? rootList.nextSibling : li.nextSibling;
+              const parent = rootList && rootList.parentNode === editorEl ? editorEl : (list.parentElement || editorEl);
+              parent.insertBefore(paragraph, afterList && afterList.parentNode === parent ? afterList : null);
+            }
             li.remove();
             if (list && !list.children.length) list.remove();
-            parent.insertBefore(paragraph, afterList && afterList.parentNode === parent ? afterList : null);
-            const r = document.createRange();
-            // Как и у обычных списков: каретка остаётся на этой же строке в её начале.
-            r.setStart(paragraph, 0);
-            r.collapse(true);
-            try { sel.removeAllRanges(); sel.addRange(r); } catch (err) {}
+            setCaretAtStart(paragraph);
             scheduleEditFlush();
             scheduleSave();
             return;
@@ -8492,6 +8753,9 @@
           const sel = window.getSelection();
           const anchor = sel && sel.anchorNode;
           const el = anchor && anchor.nodeType === 3 ? anchor.parentElement : anchor;
+          // Пустая строка после выхода из списка становится разделением: дальше список начинается заново.
+          const resumeP = el && el.closest ? el.closest('p[data-resume-list]') : null;
+          if (resumeP && !resumeP.textContent.trim()) resumeP.removeAttribute('data-resume-list');
           const parenLi = el && el.closest ? el.closest('ol.paren-list > li, ol.dot-list > li') : null;
           if (parenLi) {
             // Пустой пункт «1)» при Enter должен дать следующий «2)», а не выйти из списка.
@@ -8531,7 +8795,7 @@
           if (file) {
             const reader = new FileReader();
             reader.onload = (ev) => {
-              insertImageFromData({ src: ev.target.result, width: '320px', height: 'auto' });
+              insertImageFromData({ src: ev.target.result, width: '320px', height: 'auto' }, getCaretScreenPoint());
             };
             reader.readAsDataURL(file);
           }
@@ -8692,6 +8956,76 @@
     function toggleSizeAutocorrect(enabled) {
       appState.imageSizeAutocorrect = !!enabled;
       if (!enabled) hideSizeSnapGuides();
+      scheduleSave();
+    }
+
+    // Адаптация старых свободно расположенных изображений к потоку текста.
+    function adaptImagesToStrictBounds() {
+      editorEl.querySelectorAll('.image-flow-placeholder').forEach(ph => ph.remove());
+      const isService = el => el === drawCanvas || (el.nodeType === 1 && (
+        el.id === 'drawing-canvas' || el.classList.contains('page-break-gap') ||
+        el.classList.contains('image-flow-placeholder') || el.classList.contains('drawing-text-placement')
+      ));
+      const images = Array.from(editorEl.children).filter(el =>
+        el.nodeType === 1 && el.tagName === 'IMG' && !isService(el) && getComputedStyle(el).position === 'absolute'
+      );
+      const imageTops = new Map(images.map(img => [img, img.getBoundingClientRect().top]));
+      images.sort((a, b) => imageTops.get(a) - imageTops.get(b));
+      images.forEach(img => {
+        const targetTop = imageTops.get(img);
+        const siblings = Array.from(editorEl.childNodes).filter(n => n !== img && !isService(n));
+        const next = siblings.find(n => {
+          const r = n.nodeType === 1 ? n.getBoundingClientRect() : (() => {
+            const rg = document.createRange(); rg.selectNodeContents(n); return rg.getBoundingClientRect();
+          })();
+          return r.top > targetTop;
+        }) || null;
+        if (next && next.parentNode === editorEl) editorEl.insertBefore(img, next);
+        else editorEl.appendChild(img);
+        img.style.position = '';
+        img.style.left = '';
+        img.style.top = '';
+        img.style.zIndex = '';
+        img.style.margin = '';
+      });
+    }
+
+    // Перемещение изображения между строками текста (как вставка вкладки между вкладками).
+    function placeImageBetweenLines(img, clientY) {
+      if (!img || !editorEl.contains(img)) return;
+      const isService = n => n === drawCanvas || (n.nodeType === 1 && (
+        n.id === 'drawing-canvas' || n.classList.contains('page-break-gap') ||
+        n.classList.contains('image-flow-placeholder')
+      ));
+      const nodes = Array.from(editorEl.childNodes).filter(n => n !== img && !isService(n));
+      let before = null;
+      for (const n of nodes) {
+        let r;
+        try {
+          if (n.nodeType === 1) r = n.getBoundingClientRect();
+          else { const rg = document.createRange(); rg.selectNodeContents(n); r = rg.getBoundingClientRect(); }
+        } catch (err) { continue; }
+        if (r.top + r.height / 2 > clientY) { before = n; break; }
+      }
+      if (before && before.parentNode === editorEl) {
+        if (img.nextSibling !== before) editorEl.insertBefore(img, before);
+      } else if (img.parentNode === editorEl && img !== editorEl.lastChild) {
+        editorEl.appendChild(img);
+      }
+    }
+
+    function applyStrictImageBounds() {
+      if (!editorEl) return;
+      const enabled = !!appState.strictImageBounds;
+      editorEl.classList.toggle('strict-image-bounds', enabled);
+      const cb = document.getElementById('view-strict-images-checkbox');
+      if (cb) cb.checked = enabled;
+    }
+
+    function toggleStrictImageBounds(enabled) {
+      appState.strictImageBounds = !!enabled;
+      if (enabled) adaptImagesToStrictBounds();
+      applyStrictImageBounds();
       scheduleSave();
     }
 
@@ -9243,36 +9577,178 @@
       if (isLayersPanelOpen()) renderLayersList();
     }
 
+    // Увеличенный радиус попадания в строку текста: клик в пустой области рядом со строкой
+    // (в том числе ниже таблицы) ставит каретку на ближайшую строку.
+    function caretRangeFromPointSafe(x, y) {
+      try {
+        let r = null;
+        if (document.caretRangeFromPoint) r = document.caretRangeFromPoint(x, y);
+        else if (document.caretPositionFromPoint) {
+          const pos = document.caretPositionFromPoint(x, y);
+          if (pos) {
+            r = document.createRange();
+            r.setStart(pos.offsetNode, pos.offset);
+            r.collapse(true);
+          }
+        }
+        return r && editorEl.contains(r.startContainer) ? r : null;
+      } catch (err) { return null; }
+    }
+
+    function placeCaretGenerously(e) {
+      if (e.button !== 0 || editorMode === 'draw' || textPlacementArmed) return false;
+      const t = e.target;
+      const blankTarget = t === editorEl || (t && t.nodeType === 1 && (
+        t.tagName === 'BR' || t.classList.contains('page-break-gap')
+      ));
+      if (!blankTarget) return false;
+      const sr = editorEl.getBoundingClientRect();
+      if (e.clientX < sr.left || e.clientX > sr.right) return false;
+
+      // Ниже таблицы (до 110px) — каретка в строку сразу после таблицы.
+      for (const tbl of editorEl.querySelectorAll('table')) {
+        const r = tbl.getBoundingClientRect();
+        if (e.clientY >= r.bottom - 2 && e.clientY <= r.bottom + 110 &&
+            e.clientX >= r.left - 60 && e.clientX <= r.right + 60) {
+          let p = tbl.nextSibling;
+          while (p && p.nodeType === 1 && (p.tagName === 'BR' || p.id === 'drawing-canvas' ||
+                 p.classList.contains('page-break-gap'))) p = p.nextSibling;
+          if (!p || p.nodeType !== 1 || p.tagName !== 'P') {
+            p = document.createElement('p');
+            p.innerHTML = '<br>';
+            let before = tbl.nextSibling;
+            while (before && before.nodeType === 1 && (before.tagName === 'BR' || before.id === 'drawing-canvas' ||
+                   before.classList.contains('page-break-gap'))) before = before.nextSibling;
+            editorEl.insertBefore(p, before);
+          }
+          e.preventDefault();
+          setCaretAtStart(p);
+          return true;
+        }
+      }
+
+      // Ближайшая строка текста в радиусе 60px по вертикали.
+      for (let dy = 0; dy <= 60; dy += 4) {
+        const signs = dy === 0 ? [1] : [-1, 1];
+        for (const sign of signs) {
+          const r = caretRangeFromPointSafe(e.clientX, e.clientY + sign * dy);
+          if (r) {
+            e.preventDefault();
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(r);
+            try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
     function setupTableInteraction() {
       // Сохраняем содержимое ячейки перед вводом, чтобы откатить выход за границы
       editorEl.addEventListener('beforeinput', (e) => {
         const cell = e.target && e.target.closest ? e.target.closest('#document-sheet td, #document-sheet th') : null;
-        if (!cell) return;
+        if (!cell) {
+          const t = e.target && e.target.nodeType === 1 ? e.target : (e.target ? e.target.parentElement : null);
+          if (t && /^(TABLE|TBODY|THEAD|TFOOT|TR)$/.test(t.tagName)) e.preventDefault();
+          return;
+        }
         cell.dataset.cellPrevContent = cell.innerHTML;
         cell.dataset.cellPrevHeight = String(cell.offsetHeight || cell.clientHeight || 0);
       });
 
-      // Изменение ширины ячейки/столбца перетаскиванием левой/правой границы.
-      // Двигается только перетаскиваемая сторона; противоположная остается на месте.
+      // Геометрический поиск ближайшей границы таблицы (работает для выделенной
+      // и невыделенной таблицы, независимо от элемента под курсором).
+      function findTableBorderAt(x, y, radius = 14) {
+        let best = null;
+        for (const table of editorEl.querySelectorAll('table')) {
+          const tr = table.getBoundingClientRect();
+          if (x < tr.left - radius || x > tr.right + radius ||
+              y < tr.top - radius || y > tr.bottom + radius) continue;
+          for (const cell of table.querySelectorAll('td, th')) {
+            const r = cell.getBoundingClientRect();
+            const candidates = [
+              ['top', Math.abs(y - r.top), x >= r.left - radius && x <= r.right + radius, x >= r.left && x <= r.right],
+              ['bottom', Math.abs(y - r.bottom), x >= r.left - radius && x <= r.right + radius, x >= r.left && x <= r.right],
+              ['left', Math.abs(x - r.left), y >= r.top - radius && y <= r.bottom + radius, y >= r.top && y <= r.bottom],
+              ['right', Math.abs(x - r.right), y >= r.top - radius && y <= r.bottom + radius, y >= r.top && y <= r.bottom],
+            ];
+            for (const [side, dist, inSpan, inside] of candidates) {
+              // Сначала ячейка, в горизонтальный диапазон которой попадает курсор, затем ближайшая.
+              const score = (inside ? 0 : 1000) + dist;
+              if (inSpan && dist <= radius && (!best || score < best.score)) {
+                best = { table, cell, side, dist, score };
+              }
+            }
+          }
+        }
+        return best;
+      }
+
+      // ЛКМ у границы: перетаскивание меняет размер, обычный клик не открывает меню.
       document.addEventListener('mousedown', (e) => {
-        if (e.button !== 0) return;
-        const cell = e.target && e.target.closest ? e.target.closest('#document-sheet td, #document-sheet th') : null;
-        if (!cell) return;
-        const table = cell.closest('table');
-        if (!table || !editorEl.contains(table)) return;
-        const rect = cell.getBoundingClientRect();
-        const within = 5;
-        let side = null;
-        if (e.clientX - rect.left <= within) side = 'left';
-        else if (rect.right - e.clientX <= within) side = 'right';
-        else if (e.clientY - rect.top <= within) side = 'top';
-        else if (rect.bottom - e.clientY <= within) side = 'bottom';
-        if (!side) return;
+        if (e.button !== 0 || editorMode === 'draw' || textPlacementArmed) return;
+        const hit = findTableBorderAt(e.clientX, e.clientY);
+        if (hit) {
+          e.preventDefault();
+          e.stopPropagation();
+          const { table, cell, side } = hit;
+          document.querySelectorAll('#document-sheet table.table-selected').forEach(t => {
+            if (t !== table) t.classList.remove('table-selected');
+          });
+          table.classList.add('table-selected');
+          const startX = e.clientX, startY = e.clientY;
+          const startEvent = { clientX: startX, clientY: startY };
+          let dragStarted = false;
+          const onMove = (ev) => {
+            if (dragStarted) return;
+            if (Math.abs(ev.clientX - startX) <= 3 && Math.abs(ev.clientY - startY) <= 3) return;
+            dragStarted = true;
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+            if (side === 'top' || side === 'bottom') {
+              startTableRowResize(table, cell, side, startEvent);
+            } else {
+              startTableCellResize(table, cell, side, startEvent);
+            }
+          };
+          const onUp = () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+            if (!dragStarted) {
+              // Обычный ЛКМ на границе: ставим каретку в ближайшую ячейку.
+              const r = document.createRange();
+              r.selectNodeContents(cell);
+              r.collapse(false);
+              const sel = window.getSelection();
+              sel.removeAllRanges();
+              sel.addRange(r);
+              try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
+            }
+          };
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+          return;
+        }
+
+        // Большая зона вступления на строку для печати (как в Google Docs).
+        if (placeCaretGenerously(e)) return;
+      }, true);
+
+      // ПКМ в радиусе 14px от границы таблицы: только меню «Добавить ячейку».
+      document.addEventListener('contextmenu', (e) => {
+        if (editorMode === 'draw' || textPlacementArmed) return;
+        const hit = findTableBorderAt(e.clientX, e.clientY);
+        if (!hit) return;
         e.preventDefault();
-        e.stopPropagation();
-        if (side === 'top' || side === 'bottom') startTableRowResize(table, cell, side, e);
-        else startTableCellResize(table, cell, side, e);
-      });
+        e.stopPropagation();   // не показываем обычное меню ПКМ
+        document.querySelectorAll('#document-sheet table.table-selected').forEach(t => {
+          if (t !== hit.table) t.classList.remove('table-selected');
+        });
+        hit.table.classList.add('table-selected');
+        openTableBottomMenu(hit.cell, e);
+      }, true);
 
       // Клик внутри таблицы - подсветить её (выделение), но не мешать редактированию
       document.addEventListener('mousedown', (e) => {
@@ -9341,35 +9817,114 @@
       scheduleSave();
     });
 
+    // Меню по ПКМ у границы таблицы: одна кнопка «Добавить ячейку».
+    let addCellTarget = null;
+    function openTableBottomMenu(cell, e) {
+      const menu = document.getElementById('table-bottom-menu');
+      if (!menu) return;
+      hideEditorContextMenu();
+      // ПКМ по добавленной ячейке -> новый слой ниже; ПКМ по обычной -> тот же следующий слой.
+      const fromAddedCell = cell.hasAttribute('data-added-cell');
+      const baseRow = cell.parentElement;
+      const idx = cell.cellIndex >= 0 ? cell.cellIndex : Math.max(0, Array.from(baseRow.cells).indexOf(cell));
+      addCellTarget = {
+        table: baseRow.closest('table'),
+        row: baseRow,
+        index: Math.min(idx, Math.max(0, baseRow.cells.length - 1)),
+        forceNewLayer: fromAddedCell
+      };
+      menu.style.left = `${Math.max(8, Math.min(window.innerWidth - 180, e.clientX - 10))}px`;
+      menu.style.top = `${Math.max(8, Math.min(window.innerHeight - 60, e.clientY + 4))}px`;
+      menu.classList.remove('hidden');
+    }
+
+    function setupTableAddCell() {
+      const btn = document.getElementById('table-add-cell-btn');
+      if (!btn) return;
+      btn.addEventListener('mousedown', (e) => e.preventDefault());
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!addCellTarget) return;
+        const { table, row, index, forceNewLayer } = addCellTarget;
+        if (!row || !row.parentNode) return;
+        // Всегда ровная прямоугольная сетка: сколько столбцов в таблице, столько и в каждом новом слое.
+        const colCount = Math.max(1, ...Array.from(table.rows).map(r => r.cells.length));
+        const refCell = row.cells[index] || row.cells[0];
+        const padding = refCell ? getComputedStyle(refCell).padding : '';
+        const makeCell = () => {
+          const td = document.createElement('td');
+          if (padding) td.style.padding = padding;
+          td.innerHTML = '<br>';
+          return td;
+        };
+        // Соседний столбец достраивает тот же слой; добавленная ячейка рождает новый слой ниже.
+        let next = row.nextElementSibling;
+        let newRow = null;
+        if (forceNewLayer || !next || next.tagName !== 'TR' || !next.hasAttribute('data-added-row')) {
+          newRow = document.createElement('tr');
+          newRow.setAttribute('data-added-row', '1');
+          if (row.style.height) newRow.style.height = row.style.height;
+          for (let i = 0; i < colCount; i++) newRow.appendChild(makeCell());
+          row.parentNode.insertBefore(newRow, row.nextSibling);
+        } else {
+          newRow = next;
+          while (newRow.cells.length < colCount) newRow.appendChild(makeCell());
+        }
+        const added = newRow.cells[Math.min(index, newRow.cells.length - 1)];
+        if (!added) return;
+        added.setAttribute('data-added-cell', '1');
+        if (!added.innerHTML) added.innerHTML = '<br>';
+        document.getElementById('table-bottom-menu')?.classList.add('hidden');
+        addCellTarget = null;
+        const r = document.createRange();
+        r.setStart(added, 0);
+        r.collapse(true);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(r);
+        try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
+        syncCurrentTabContent();
+        scheduleSave();
+      });
+    }
+
     // Курсор-регулятор (col-resize) на левой/правой границе ячейки
     document.addEventListener('mousemove', (e) => {
       const cell = e.target && e.target.closest ? e.target.closest('#document-sheet td, #document-sheet th') : null;
       if (!cell) return;
       const rect = cell.getBoundingClientRect();
-      const within = 5;
+      const within = 8;
       let side = null;
-      if (e.clientX - rect.left <= within) side = 'left';
-      else if (rect.right - e.clientX <= within) side = 'right';
-      else if (e.clientY - rect.top <= within) side = 'top';
+      if (e.clientY - rect.top <= within) side = 'top';
       else if (rect.bottom - e.clientY <= within) side = 'bottom';
+      else if (e.clientX - rect.left <= within) side = 'left';
+      else if (rect.right - e.clientX <= within) side = 'right';
       cell.style.cursor = side === 'top' || side === 'bottom' ? 'row-resize' : (side ? 'col-resize' : '');
     });
 
     // Верхняя/нижняя граница меняет высоту только своей строки.
-    function startTableRowResize(table, cell, side, e) {
+    function startTableRowResize(table, cell, side, e, allowMenuOnClick = false) {
       table.classList.add('table-selected');
       const row = cell.parentElement;
       if (!row) return;
       const startY = e.clientY;
       const origH = row.getBoundingClientRect().height || 24;
+      let moved = false;
       const onMove = (ev) => {
         const dy = ev.clientY - startY;
+        if (Math.abs(dy) > 3) moved = true;
         const h = Math.max(20, side === 'bottom' ? origH + dy : origH - dy);
         row.style.height = `${Math.round(h)}px`;
       };
       const onUp = () => {
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
+        if (!moved && allowMenuOnClick) {
+          row.style.height = `${Math.round(origH)}px`;
+          openTableBottomMenu(cell, e);
+          return;
+        }
         syncCurrentTabContent();
         scheduleSave();
       };
@@ -9509,7 +10064,24 @@
           let lastY = startY;
           let moved = false;
 
+          const scrollArea = document.getElementById('editor-scroll-area');
+          let lastScrollTop = scrollArea ? scrollArea.scrollTop : 0;
+
+          // При прокрутке во время перетаскивания изображение продолжает двигаться вместе с курсором.
+          const onScroll = () => {
+            if (!moved || !scrollArea) return;
+            const delta = scrollArea.scrollTop - lastScrollTop;
+            lastScrollTop = scrollArea.scrollTop;
+            img.style.top = `${Math.round((parseFloat(img.style.top) || 0) + delta)}px`;
+          };
+
           const onMove = (ev) => {
+            if (scrollArea) {
+              const sr = scrollArea.getBoundingClientRect();
+              const edge = 50;
+              if (ev.clientY < sr.top + edge) scrollArea.scrollTop -= 10;
+              else if (ev.clientY > sr.bottom - edge) scrollArea.scrollTop += 10;
+            }
             const stepDx = ev.clientX - lastX;
             const stepDy = ev.clientY - lastY;
             if (!moved && (Math.abs(ev.clientX - startX) > 2 || Math.abs(ev.clientY - startY) > 2)) {
@@ -9519,15 +10091,30 @@
             }
             if (moved) {
               if (!startPositionCaptured) {
-                // Конвертируем только при реальном перетаскивании, сохраняя визуальную позицию.
-                ensureAbsoluteImageAtCurrentRect(img);
-                captureDragStart(img);
+                if (!appState.strictImageBounds) {
+                  ensureAbsoluteImageAtCurrentRect(img);
+                  captureDragStart(img);
+                }
                 startPositionCaptured = true;
+                lastScrollTop = scrollArea ? scrollArea.scrollTop : 0;
+              }
+              if (appState.strictImageBounds) {
+                // По горизонтали картинка двигается свободно; между строками вставляется только по вертикали.
+                const shift = parseFloat(img.dataset.collisionShiftX || '0') || 0;
+                const nextShift = Math.max(-600, Math.min(600, shift + stepDx));
+                img.dataset.collisionShiftX = String(nextShift);
+                img.style.marginLeft = `${Math.round(nextShift)}px`;
+                placeImageBetweenLines(img, ev.clientY);
+                lastX = ev.clientX;
+                lastY = ev.clientY;
+                return;
               }
               const curLeft = parseFloat(img.style.left) || 0;
               const curTop = parseFloat(img.style.top) || 0;
+              const scrollDelta = scrollArea ? (scrollArea.scrollTop - lastScrollTop) : 0;
+              lastScrollTop = scrollArea ? scrollArea.scrollTop : 0;
               img.style.left = `${Math.round(curLeft + stepDx)}px`;
-              img.style.top = `${Math.round(curTop + stepDy)}px`;
+              img.style.top = `${Math.round(curTop + stepDy + scrollDelta)}px`;
               lastX = ev.clientX;
               lastY = ev.clientY;
             }
@@ -9536,6 +10123,7 @@
           const onUp = () => {
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
+            scrollArea?.removeEventListener('scroll', onScroll);
             if (moved) {
               isInteractingWithImage = false;
               updateImageResizeOverlay();
@@ -9558,6 +10146,7 @@
 
           window.addEventListener('mousemove', onMove);
           window.addEventListener('mouseup', onUp);
+          scrollArea?.addEventListener('scroll', onScroll);
           return;
         }
 
