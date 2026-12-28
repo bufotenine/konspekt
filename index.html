@@ -538,9 +538,17 @@
       overflow: hidden;            /* текст не может выходить за границы ячейки */
       min-width: 24px;
     }
-    #document-sheet table.table-selected {
+    /* Выделение идёт ровно по границам видимых ячеек, без прослоек и без рамки вокруг пустот. */
+    #document-sheet table.table-selected td:not(.table-added-spacer),
+    #document-sheet table.table-selected th {
       outline: 2px solid #0B57D0;
-      outline-offset: 2px;
+      outline-offset: -1px;
+    }
+    /* Пустые позиции в добавленных строках: невидимы, без границ и без каретки. */
+    #document-sheet td.table-added-spacer {
+      visibility: hidden;
+      border: none !important;
+      pointer-events: none;
     }
     #table-bottom-menu button {
       height: 36px;
@@ -8694,18 +8702,20 @@
             const row = addedCell.parentElement;
             const colIdx = addedCell.cellIndex;
             const aboveRow = row && row.previousElementSibling;
-            const prev = aboveRow && aboveRow.cells ? aboveRow.cells[colIdx] || aboveRow.cells[aboveRow.cells.length - 1] : null;
+            const prev = aboveRow && aboveRow.cells ? aboveRow.cells[colIdx] : null;
             addedCell.removeAttribute('data-added-cell');
+            addedCell.classList.add('table-added-spacer');
             addedCell.innerHTML = '<br>';
-            // Пустой добавленный слой убираем целиком, чтобы таблица оставалась ровной.
-            const rowEmpty = row && Array.from(row.cells).every(c => !c.textContent.trim());
+            // Если в добавленном слое не осталось видимых ячеек — убираем слой.
+            const rowEmpty = row && !row.querySelector('td[data-added-cell="1"]');
             if (row && row.hasAttribute('data-added-row') && rowEmpty) row.remove();
-            const target = rowEmpty && prev ? prev : addedCell;
-            const r = document.createRange();
-            r.selectNodeContents(target);
-            r.collapse(false);
-            sel.removeAllRanges();
-            sel.addRange(r);
+            if (rowEmpty && prev) {
+              const r = document.createRange();
+              r.selectNodeContents(prev);
+              r.collapse(false);
+              sel.removeAllRanges();
+              sel.addRange(r);
+            }
             syncCurrentTabContent();
             scheduleSave();
             return;
@@ -9595,6 +9605,22 @@
       } catch (err) { return null; }
     }
 
+    function placeCaretAfterTable(tbl) {
+      let p = tbl.nextSibling;
+      while (p && p.nodeType === 1 && (p.tagName === 'BR' || p.id === 'drawing-canvas' ||
+             p.classList.contains('page-break-gap'))) p = p.nextSibling;
+      if (!p || p.nodeType !== 1 || p.tagName !== 'P') {
+        p = document.createElement('p');
+        p.innerHTML = '<br>';
+        let before = tbl.nextSibling;
+        while (before && before.nodeType === 1 && (before.tagName === 'BR' || before.id === 'drawing-canvas' ||
+               before.classList.contains('page-break-gap'))) before = before.nextSibling;
+        editorEl.insertBefore(p, before);
+      }
+      setCaretAtStart(p);
+      return p;
+    }
+
     function placeCaretGenerously(e) {
       if (e.button !== 0 || editorMode === 'draw' || textPlacementArmed) return false;
       const t = e.target;
@@ -9610,19 +9636,8 @@
         const r = tbl.getBoundingClientRect();
         if (e.clientY >= r.bottom - 2 && e.clientY <= r.bottom + 110 &&
             e.clientX >= r.left - 60 && e.clientX <= r.right + 60) {
-          let p = tbl.nextSibling;
-          while (p && p.nodeType === 1 && (p.tagName === 'BR' || p.id === 'drawing-canvas' ||
-                 p.classList.contains('page-break-gap'))) p = p.nextSibling;
-          if (!p || p.nodeType !== 1 || p.tagName !== 'P') {
-            p = document.createElement('p');
-            p.innerHTML = '<br>';
-            let before = tbl.nextSibling;
-            while (before && before.nodeType === 1 && (before.tagName === 'BR' || before.id === 'drawing-canvas' ||
-                   before.classList.contains('page-break-gap'))) before = before.nextSibling;
-            editorEl.insertBefore(p, before);
-          }
           e.preventDefault();
-          setCaretAtStart(p);
+          placeCaretAfterTable(tbl);
           return true;
         }
       }
@@ -9658,30 +9673,26 @@
         cell.dataset.cellPrevHeight = String(cell.offsetHeight || cell.clientHeight || 0);
       });
 
-      // Геометрический поиск ближайшей границы таблицы (работает для выделенной
-      // и невыделенной таблицы, независимо от элемента под курсором).
-      function findTableBorderAt(x, y, radius = 14) {
+      // Геометрический поиск ближайшей границы ячейки таблицы.
+      function findBorderTarget(x, y, radius = 14) {
         let best = null;
-        for (const table of editorEl.querySelectorAll('table')) {
-          const tr = table.getBoundingClientRect();
-          if (x < tr.left - radius || x > tr.right + radius ||
-              y < tr.top - radius || y > tr.bottom + radius) continue;
-          for (const cell of table.querySelectorAll('td, th')) {
-            const r = cell.getBoundingClientRect();
-            const candidates = [
-              ['top', Math.abs(y - r.top), x >= r.left - radius && x <= r.right + radius, x >= r.left && x <= r.right],
-              ['bottom', Math.abs(y - r.bottom), x >= r.left - radius && x <= r.right + radius, x >= r.left && x <= r.right],
-              ['left', Math.abs(x - r.left), y >= r.top - radius && y <= r.bottom + radius, y >= r.top && y <= r.bottom],
-              ['right', Math.abs(x - r.right), y >= r.top - radius && y <= r.bottom + radius, y >= r.top && y <= r.bottom],
-            ];
-            for (const [side, dist, inSpan, inside] of candidates) {
-              // Сначала ячейка, в горизонтальный диапазон которой попадает курсор, затем ближайшая.
-              const score = (inside ? 0 : 1000) + dist;
-              if (inSpan && dist <= radius && (!best || score < best.score)) {
-                best = { table, cell, side, dist, score };
-              }
+        const consider = (source, r, table) => {
+          const candidates = [
+            ['top', Math.abs(y - r.top), x >= r.left - radius && x <= r.right + radius, x >= r.left && x <= r.right],
+            ['bottom', Math.abs(y - r.bottom), x >= r.left - radius && x <= r.right + radius, x >= r.left && x <= r.right],
+            ['left', Math.abs(x - r.left), y >= r.top - radius && y <= r.bottom + radius, y >= r.top && y <= r.bottom],
+            ['right', Math.abs(x - r.right), y >= r.top - radius && y <= r.bottom + radius, y >= r.top && y <= r.bottom],
+          ];
+          for (const [side, dist, inSpan, inside] of candidates) {
+            const score = (inside ? 0 : 1000) + dist;
+            if (inSpan && dist <= radius && (!best || score < best.score)) {
+              best = { source, table, side, dist, score };
             }
           }
+        };
+        for (const cell of editorEl.querySelectorAll('table td, table th')) {
+          if (cell.classList.contains('table-added-spacer')) continue;
+          consider(cell, cell.getBoundingClientRect(), cell.closest('table'));
         }
         return best;
       }
@@ -9689,15 +9700,13 @@
       // ЛКМ у границы: перетаскивание меняет размер, обычный клик не открывает меню.
       document.addEventListener('mousedown', (e) => {
         if (e.button !== 0 || editorMode === 'draw' || textPlacementArmed) return;
-        const hit = findTableBorderAt(e.clientX, e.clientY);
-        if (hit) {
+        const hit = findBorderTarget(e.clientX, e.clientY);
+        if (hit && hit.table) {
           e.preventDefault();
           e.stopPropagation();
-          const { table, cell, side } = hit;
-          document.querySelectorAll('#document-sheet table.table-selected').forEach(t => {
-            if (t !== table) t.classList.remove('table-selected');
-          });
-          table.classList.add('table-selected');
+          const { table, side } = hit;
+          const cell = hit.source;
+          setTableSelection(table);
           const startX = e.clientX, startY = e.clientY;
           const startEvent = { clientX: startX, clientY: startY };
           let dragStarted = false;
@@ -9732,32 +9741,36 @@
           return;
         }
 
+        // Пустая область внутри таблицы (вне ячеек): каретка уходит в строку после таблицы.
+        const inTbl = e.target && e.target.closest ? e.target.closest('#document-sheet table') : null;
+        if (inTbl && (!(e.target.closest && e.target.closest('td, th')) ||
+                      e.target.closest('td.table-added-spacer'))) {
+          e.preventDefault();
+          e.stopPropagation();
+          placeCaretAfterTable(inTbl);
+          return;
+        }
+
         // Большая зона вступления на строку для печати (как в Google Docs).
         if (placeCaretGenerously(e)) return;
       }, true);
 
-      // ПКМ в радиусе 14px от границы таблицы: только меню «Добавить ячейку».
+      // ПКМ в радиусе 14px от границы ячейки или добавленного блока: меню «Добавить ячейку».
       document.addEventListener('contextmenu', (e) => {
         if (editorMode === 'draw' || textPlacementArmed) return;
-        const hit = findTableBorderAt(e.clientX, e.clientY);
+        const hit = findBorderTarget(e.clientX, e.clientY);
         if (!hit) return;
         e.preventDefault();
         e.stopPropagation();   // не показываем обычное меню ПКМ
-        document.querySelectorAll('#document-sheet table.table-selected').forEach(t => {
-          if (t !== hit.table) t.classList.remove('table-selected');
-        });
-        hit.table.classList.add('table-selected');
-        openTableBottomMenu(hit.cell, e);
+        setTableSelection(hit.table);
+        openTableBottomMenu(hit.source, e);
       }, true);
 
       // Клик внутри таблицы - подсветить её (выделение), но не мешать редактированию
       document.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
         const inTable = e.target && e.target.closest ? e.target.closest('#document-sheet table') : null;
-        document.querySelectorAll('#document-sheet table.table-selected').forEach(t => {
-          if (t !== inTable) t.classList.remove('table-selected');
-        });
-        if (inTable && editorEl.contains(inTable)) inTable.classList.add('table-selected');
+        setTableSelection(inTable && editorEl.contains(inTable) ? inTable : null);
       });
     }
 
@@ -9817,25 +9830,65 @@
       scheduleSave();
     });
 
-    // Меню по ПКМ у границы таблицы: одна кнопка «Добавить ячейку».
+    // Одна общая рамка выделения для всей таблицы вместе с добавленными ячейками.
+    function setTableSelection(table) {
+      document.querySelectorAll('#document-sheet table.table-selected')
+        .forEach(el => el.classList.remove('table-selected'));
+      if (table && editorEl.contains(table)) table.classList.add('table-selected');
+    }
+
+    // Меню по ПКМ у границы: одна кнопка «Добавить ячейку».
     let addCellTarget = null;
     function openTableBottomMenu(cell, e) {
       const menu = document.getElementById('table-bottom-menu');
       if (!menu) return;
       hideEditorContextMenu();
-      // ПКМ по добавленной ячейке -> новый слой ниже; ПКМ по обычной -> тот же следующий слой.
-      const fromAddedCell = cell.hasAttribute('data-added-cell');
-      const baseRow = cell.parentElement;
-      const idx = cell.cellIndex >= 0 ? cell.cellIndex : Math.max(0, Array.from(baseRow.cells).indexOf(cell));
+      const row = cell.parentElement;
       addCellTarget = {
-        table: baseRow.closest('table'),
-        row: baseRow,
-        index: Math.min(idx, Math.max(0, baseRow.cells.length - 1)),
-        forceNewLayer: fromAddedCell
+        row,
+        index: Math.max(0, cell.cellIndex),
+        forceNew: cell.hasAttribute('data-added-cell')
       };
       menu.style.left = `${Math.max(8, Math.min(window.innerWidth - 180, e.clientX - 10))}px`;
       menu.style.top = `${Math.max(8, Math.min(window.innerHeight - 60, e.clientY + 4))}px`;
       menu.classList.remove('hidden');
+    }
+
+    // Добавляет ровно одну видимую ячейку в таблицу (в тот же слой или новый слой ниже).
+    // Остальные позиции строки — невидимые выравнивающие <td>, поэтому сетка и границы
+    // остаются точь-в-точь как у остальных ячеек, а рамка выделения у таблицы одна.
+    function addCellToTable(target) {
+      const { row, index, forceNew } = target;
+      if (!row || !row.parentNode) return null;
+      const table = row.closest('table');
+      const colCount = Math.max(1, ...Array.from(table.rows).map(r => r.cells.length));
+      const refCell = row.cells[index] || row.cells[0];
+      const padding = refCell ? getComputedStyle(refCell).padding : '';
+      const makeSpacer = () => {
+        const td = document.createElement('td');
+        td.className = 'table-added-spacer';
+        td.innerHTML = '<br>';
+        return td;
+      };
+      let next = row.nextElementSibling;
+      let newRow = null;
+      if (forceNew || !next || next.tagName !== 'TR' || !next.hasAttribute('data-added-row')) {
+        newRow = document.createElement('tr');
+        newRow.setAttribute('data-added-row', '1');
+        if (row.style.height) newRow.style.height = row.style.height;
+        for (let i = 0; i < colCount; i++) newRow.appendChild(makeSpacer());
+        row.parentNode.insertBefore(newRow, row.nextSibling);
+      } else {
+        newRow = next;
+        while (newRow.cells.length < colCount) newRow.appendChild(makeSpacer());
+      }
+      const added = newRow.cells[Math.min(index, newRow.cells.length - 1)];
+      if (!added) return null;
+      added.classList.remove('table-added-spacer');
+      added.setAttribute('data-added-cell', '1');
+      if (padding) added.style.padding = padding;
+      if (!added.innerHTML) added.innerHTML = '<br>';
+      return added;
     }
 
     function setupTableAddCell() {
@@ -9846,37 +9899,11 @@
         e.preventDefault();
         e.stopPropagation();
         if (!addCellTarget) return;
-        const { table, row, index, forceNewLayer } = addCellTarget;
-        if (!row || !row.parentNode) return;
-        // Всегда ровная прямоугольная сетка: сколько столбцов в таблице, столько и в каждом новом слое.
-        const colCount = Math.max(1, ...Array.from(table.rows).map(r => r.cells.length));
-        const refCell = row.cells[index] || row.cells[0];
-        const padding = refCell ? getComputedStyle(refCell).padding : '';
-        const makeCell = () => {
-          const td = document.createElement('td');
-          if (padding) td.style.padding = padding;
-          td.innerHTML = '<br>';
-          return td;
-        };
-        // Соседний столбец достраивает тот же слой; добавленная ячейка рождает новый слой ниже.
-        let next = row.nextElementSibling;
-        let newRow = null;
-        if (forceNewLayer || !next || next.tagName !== 'TR' || !next.hasAttribute('data-added-row')) {
-          newRow = document.createElement('tr');
-          newRow.setAttribute('data-added-row', '1');
-          if (row.style.height) newRow.style.height = row.style.height;
-          for (let i = 0; i < colCount; i++) newRow.appendChild(makeCell());
-          row.parentNode.insertBefore(newRow, row.nextSibling);
-        } else {
-          newRow = next;
-          while (newRow.cells.length < colCount) newRow.appendChild(makeCell());
-        }
-        const added = newRow.cells[Math.min(index, newRow.cells.length - 1)];
-        if (!added) return;
-        added.setAttribute('data-added-cell', '1');
-        if (!added.innerHTML) added.innerHTML = '<br>';
+        const target = addCellTarget;
         document.getElementById('table-bottom-menu')?.classList.add('hidden');
         addCellTarget = null;
+        const added = addCellToTable(target);
+        if (!added) return;
         const r = document.createRange();
         r.setStart(added, 0);
         r.collapse(true);
