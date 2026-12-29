@@ -1954,6 +1954,8 @@
     // =========================================================================
     window.addEventListener('DOMContentLoaded', async () => {
       document.body.classList.add('intro-stage');
+      // Страховка: интерфейс обязательно появится, даже если восстановление зависло или упало.
+      setTimeout(() => document.body.classList.remove('intro-stage'), 900);
       initColorSwatches();
       initPaintPaletteAndShapes();
       setupDrawingCanvas();
@@ -1979,9 +1981,9 @@
       setupPinnedStatsDrag();
       loadCustomFonts();
       setupSidebarResize();
-      await loadDocumentFromUrlHash();
-      if (appState.strictImageBounds) normalizeImagesForMode(true);
-      initTabVisitHistory();
+      try { await loadDocumentFromUrlHash(); } catch (err) { console.warn('Загрузка вкладки из адреса не удалась:', err); }
+      try { if (appState.strictImageBounds) normalizeImagesForMode(true); } catch (err) {}
+      try { initTabVisitHistory(); } catch (err) {}
       // Нативные подчёркивания отключаем только когда рисуем свои через Highlight API.
       editorEl.spellcheck = !spellSupportsHighlight;
       scheduleSpellHighlight();
@@ -2313,7 +2315,13 @@
         console.warn('Не удалось прочитать сохранённые документы; старые данные не будут перезаписаны:', err);
         return;
       }
-      if (saved) applyPersistentSnapshot(saved);
+      if (saved) {
+        try { applyPersistentSnapshot(saved); }
+        catch (err) {
+          console.warn('Повреждённый снимок документа пропущен:', err);
+          persistenceSaveError = 'Повреждённый снимок восстановления';
+        }
+      }
     }
 
     async function flushPersistence() {
@@ -2444,14 +2452,39 @@
       titleInputEl.style.width = `${width}px`;
     }
 
+    const TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    // Если в сохранённом документе уже лежат тяжёлые base64-картинки, подменяем их
+    // в DOM на 1px до отрисовки и асинхронно уменьшаем оригиналы — документ не вешает загрузку.
+    function sanitizeHugeImageSrcsInHtml(html) {
+      if (!html || html.length <= MAX_IMAGE_DATA_CHARS) return { html: html || '', originals: [] };
+      const originals = [];
+      const safe = html.replace(/src=(["'])(data:image\/[^"']+)\1/gi, (m, q, src) => {
+        if (src.length <= MAX_IMAGE_DATA_CHARS) return m;
+        originals.push(src);
+        return `src=${q}${TINY_PNG}${q}`;
+      });
+      return { html: safe, originals };
+    }
+
     // Только содержимое листа — без пересоздания списка вкладок.
     function renderEditorForActiveTab(skipSync = false) {
       const activeTab = getActiveTab();
       if (!activeTab || !editorEl) return;
       const canvasEl = drawCanvas;
       if (canvasEl && canvasEl.parentNode === editorEl) canvasEl.remove();
-      if (editorEl.innerHTML !== activeTab.content) {
-        editorEl.innerHTML = activeTab.content || '';
+      const { html: safeHtml, originals } = sanitizeHugeImageSrcsInHtml(activeTab.content || '');
+      if (editorEl.innerHTML !== safeHtml) {
+        editorEl.innerHTML = safeHtml;
+      }
+      if (originals.length) {
+        const placeholders = Array.from(editorEl.querySelectorAll('img')).filter(im => im.src === TINY_PNG);
+        originals.forEach((orig, i) => {
+          normalizeImageData(orig, (small) => {
+            if (placeholders[i] && editorEl.contains(placeholders[i])) placeholders[i].src = small;
+            if (activeTab.content) activeTab.content = activeTab.content.replace(orig, small);
+            if (!skipSync) syncCurrentTabContent();
+          });
+        });
       }
       if (canvasEl) {
         const layerNodes = getLayerElements();
@@ -8854,10 +8887,11 @@
         const clipboard = e.clipboardData;
         if (!clipboard) return;
 
-        // 1. Direct pasted image file
+        // 1. Изображение из буфера: приоритет над text/html, который часто содержит
+        // огромный base64 того же скриншота и вешал редактор при Ctrl+V.
         const items = Array.from(clipboard.items || []);
         const imgItem = items.find(it => it.type.startsWith('image/'));
-        if (imgItem && !clipboard.getData('text/html')) {
+        if (imgItem) {
           e.preventDefault();
           const file = imgItem.getAsFile();
           if (file) {
@@ -8876,6 +8910,13 @@
           e.preventDefault();
           const cleaned = sanitizeGoogleDocsHtml(htmlData);
           insertHtmlAtSelection(cleaned, true, true);
+          // Вставленные через HTML картинки тоже проходят через ограничение размера.
+          editorEl.querySelectorAll('img').forEach(im => {
+            if (im.id === 'drawing-canvas' || !im.src || !im.src.startsWith('data:image/')) return;
+            if (im.src.length > MAX_IMAGE_DATA_CHARS) {
+              normalizeImageData(im.src, (safe) => { if (editorEl.contains(im)) im.src = safe; });
+            }
+          });
         }
       });
     }
