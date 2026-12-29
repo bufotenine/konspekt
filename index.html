@@ -1980,6 +1980,7 @@
       loadCustomFonts();
       setupSidebarResize();
       await loadDocumentFromUrlHash();
+      if (appState.strictImageBounds) normalizeImagesForMode(true);
       initTabVisitHistory();
       // Нативные подчёркивания отключаем только когда рисуем свои через Highlight API.
       editorEl.spellcheck = !spellSupportsHighlight;
@@ -7308,6 +7309,17 @@
       });
     }
 
+    // Прокручиваем список вкладок к новой вкладке, не двигая страницу.
+    function scrollTabIntoView(tabId) {
+      const container = document.getElementById('tabs-list-container');
+      const row = container && container.querySelector(`.tab-row[data-tab-id="${CSS.escape ? CSS.escape(tabId) : tabId}"]`);
+      if (!container || !row) return;
+      const cr = container.getBoundingClientRect();
+      const rr = row.getBoundingClientRect();
+      if (rr.top < cr.top + 8) container.scrollTop -= (cr.top + 8 - rr.top);
+      else if (rr.bottom > cr.bottom - 8) container.scrollTop += (rr.bottom - (cr.bottom - 8));
+    }
+
     // Добавляем строку новой вкладки точечно, не пересоздавая десятки уже отрисованных строк.
     function insertNewTabRow(tab, parentId, depth) {
       const container = document.getElementById('tabs-list-container');
@@ -7327,6 +7339,7 @@
       appendTabRow(frag, tab, depth);
       appendTabDropZone(frag, pid || null, idx + 1, depth);
       container.insertBefore(frag, ref);
+      scrollTabIntoView(tab.id);
     }
 
     function renderTabsList() {
@@ -8969,58 +8982,94 @@
       scheduleSave();
     }
 
-    // Адаптация старых свободно расположенных изображений к потоку текста.
-    function adaptImagesToStrictBounds() {
-      editorEl.querySelectorAll('.image-flow-placeholder').forEach(ph => ph.remove());
-      const isService = el => el === drawCanvas || (el.nodeType === 1 && (
-        el.id === 'drawing-canvas' || el.classList.contains('page-break-gap') ||
-        el.classList.contains('image-flow-placeholder') || el.classList.contains('drawing-text-placement')
-      ));
-      const images = Array.from(editorEl.children).filter(el =>
-        el.nodeType === 1 && el.tagName === 'IMG' && !isService(el) && getComputedStyle(el).position === 'absolute'
+    // Все контентные изображения листа (кроме холста и объектов рисования).
+    function getAllContentImages() {
+      if (!editorEl) return [];
+      return Array.from(editorEl.querySelectorAll('img')).filter(img =>
+        img !== drawCanvas && img.id !== 'drawing-canvas' &&
+        !img.classList.contains('page-break-gap') &&
+        !img.closest('.drawing-text-object')
       );
-      const imageTops = new Map(images.map(img => [img, img.getBoundingClientRect().top]));
-      images.sort((a, b) => imageTops.get(a) - imageTops.get(b));
+    }
+
+    function isServiceFlowNode(n) {
+      return n === drawCanvas || (n.nodeType === 1 && (
+        n.id === 'drawing-canvas' || n.classList.contains('page-break-gap') ||
+        n.classList.contains('image-flow-placeholder') || n.classList.contains('drawing-text-placement')
+      ));
+    }
+
+    function nodeFlowRect(n) {
+      if (n.nodeType === 1) return n.getBoundingClientRect();
+      const rg = document.createRange();
+      rg.selectNodeContents(n);
+      return rg.getBoundingClientRect();
+    }
+
+    // Чистый переход между режимами: никаких плейсхолдеров, абсолютных координат
+    // и сдвигов из прошлого режима — ни больших пробелов, ни дергания, ни перекрытия текста.
+    function normalizeImagesForMode(enabled) {
+      if (!editorEl) return;
+      editorEl.querySelectorAll('.image-flow-placeholder').forEach(ph => ph.remove());
+      const images = getAllContentImages();
+      const tops = new Map(images.map(img => [img, img.getBoundingClientRect().top]));
       images.forEach(img => {
-        const targetTop = imageTops.get(img);
-        const siblings = Array.from(editorEl.childNodes).filter(n => n !== img && !isService(n));
-        const next = siblings.find(n => {
-          const r = n.nodeType === 1 ? n.getBoundingClientRect() : (() => {
-            const rg = document.createRange(); rg.selectNodeContents(n); return rg.getBoundingClientRect();
-          })();
-          return r.top > targetTop;
-        }) || null;
-        if (next && next.parentNode === editorEl) editorEl.insertBefore(img, next);
-        else editorEl.appendChild(img);
         img.style.position = '';
         img.style.left = '';
         img.style.top = '';
+        img.style.right = '';
+        img.style.bottom = '';
         img.style.zIndex = '';
         img.style.margin = '';
+        img.style.marginLeft = '';
+        img.dataset.collisionShiftX = '0';
+        delete img.dataset.imagePlaceholderId;
+        if (img.parentElement && img.parentElement !== editorEl) {
+          const parent = img.parentElement;
+          parent.insertBefore(img, parent.nextSibling);
+          if (!parent.textContent.trim() && !parent.querySelector('img, table, canvas, br')) parent.remove();
+        }
       });
+      editorEl.querySelectorAll('[data-paste-absolute]').forEach(w => {
+        if (!w.textContent.trim() && !w.querySelector('img, table, canvas, br')) w.remove();
+        else w.removeAttribute('data-paste-absolute');
+      });
+      images.sort((a, b) => tops.get(a) - tops.get(b));
+      if (enabled) {
+        // Поток текста: каждая картинка вставляется по своему вертикальному положению.
+        images.forEach(img => {
+          const targetTop = tops.get(img);
+          const nodes = Array.from(editorEl.childNodes).filter(n => n !== img && !isServiceFlowNode(n));
+          const next = nodes.find(n => nodeFlowRect(n).top > targetTop) || null;
+          if (next && next.parentNode === editorEl) editorEl.insertBefore(img, next);
+          else editorEl.appendChild(img);
+        });
+      } else {
+        // Свободный режим: без визуального скачка и с плейсхолдерами, сохраняющими строку.
+        images.forEach(img => ensureAbsoluteImageAtCurrentRect(img));
+      }
     }
 
     // Перемещение изображения между строками текста (как вставка вкладки между вкладками).
     function placeImageBetweenLines(img, clientY) {
       if (!img || !editorEl.contains(img)) return;
-      const isService = n => n === drawCanvas || (n.nodeType === 1 && (
-        n.id === 'drawing-canvas' || n.classList.contains('page-break-gap') ||
-        n.classList.contains('image-flow-placeholder')
-      ));
-      const nodes = Array.from(editorEl.childNodes).filter(n => n !== img && !isService(n));
+      const nodes = Array.from(editorEl.childNodes).filter(n => n !== img && !isServiceFlowNode(n));
       let before = null;
       for (const n of nodes) {
         let r;
-        try {
-          if (n.nodeType === 1) r = n.getBoundingClientRect();
-          else { const rg = document.createRange(); rg.selectNodeContents(n); r = rg.getBoundingClientRect(); }
-        } catch (err) { continue; }
-        if (r.top + r.height / 2 > clientY) { before = n; break; }
+        try { r = nodeFlowRect(n); } catch (err) { continue; }
+        // Порог по верхней границе: после вставки узел сдвигается вниз и не «отскакивает» обратно.
+        if (clientY < r.top + Math.min(24, r.height / 2)) { before = n; break; }
       }
       if (before && before.parentNode === editorEl) {
         if (img.nextSibling !== before) editorEl.insertBefore(img, before);
-      } else if (img.parentNode === editorEl && img !== editorEl.lastChild) {
-        editorEl.appendChild(img);
+      } else if (img.parentNode === editorEl) {
+        const last = nodes[nodes.length - 1];
+        if (last && last.parentNode === editorEl && (img.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+          editorEl.insertBefore(img, last.nextSibling);
+        } else if (!last && img !== editorEl.lastChild) {
+          editorEl.appendChild(img);
+        }
       }
     }
 
@@ -9034,8 +9083,9 @@
 
     function toggleStrictImageBounds(enabled) {
       appState.strictImageBounds = !!enabled;
-      if (enabled) adaptImagesToStrictBounds();
+      normalizeImagesForMode(!!enabled);
       applyStrictImageBounds();
+      scheduleEditFlush();
       scheduleSave();
     }
 
@@ -9213,6 +9263,10 @@
     function ensureAbsoluteImageAtCurrentRect(img) {
       if (!img) return null;
       const rect = img.getBoundingClientRect();
+      // В режиме коллизии изображение всегда в потоке: никаких absolute/плейсхолдеров.
+      if (appState.strictImageBounds) {
+        return { left: 0, top: 0, width: img.offsetWidth || rect.width, height: img.offsetHeight || rect.height, wasAbsolute: true };
+      }
       if (getComputedStyle(img).position === 'absolute') {
         let ancestor = img.parentElement;
         while (ancestor && ancestor.parentElement && ancestor.parentElement !== editorEl) ancestor = ancestor.parentElement;
@@ -9244,25 +9298,25 @@
 
       // Оставляем плейсхолдер ровно на месте картинки: текст вокруг не схлопывается и не прыгает.
       const parent = img.parentNode;
+      if (parent && !img.dataset.imagePlaceholderId) {
+        const placeholder = document.createElement('span');
+        placeholder.className = 'image-flow-placeholder';
+        placeholder.dataset.imagePlaceholderFor = ensureObjectId(img);
+        placeholder.style.display = 'inline-block';
+        placeholder.style.width = `${width}px`;
+        placeholder.style.height = `${height}px`;
+        placeholder.style.verticalAlign = 'baseline';
+        parent.insertBefore(placeholder, img);
+        img.dataset.imagePlaceholderId = placeholder.dataset.imagePlaceholderFor;
+      }
       if (parent && parent !== editorEl) {
-        if (!img.dataset.imagePlaceholderId) {
-          const placeholder = document.createElement('span');
-          placeholder.className = 'image-flow-placeholder';
-          placeholder.dataset.imagePlaceholderFor = ensureObjectId(img);
-          placeholder.style.display = 'inline-block';
-          placeholder.style.width = `${width}px`;
-          placeholder.style.height = `${height}px`;
-          placeholder.style.verticalAlign = 'baseline';
-          parent.insertBefore(placeholder, img);
-          img.dataset.imagePlaceholderId = placeholder.dataset.imagePlaceholderFor;
-        }
         // Внешняя обёртка Google Docs не должна становиться position:relative,
         // иначе absolute-координаты будут считаться от неё, а не от листа.
-        let top = parent;
-        while (top.parentNode && top.parentNode !== editorEl) top = top.parentNode;
-        if (top && top !== editorEl) {
-          top.setAttribute('data-paste-absolute', '1');
-          if (getComputedStyle(top).position === 'relative') top.style.position = 'static';
+        let wrapper = parent;
+        while (wrapper.parentNode && wrapper.parentNode !== editorEl) wrapper = wrapper.parentNode;
+        if (wrapper && wrapper !== editorEl) {
+          wrapper.setAttribute('data-paste-absolute', '1');
+          if (getComputedStyle(wrapper).position === 'relative') wrapper.style.position = 'static';
         }
       }
 
@@ -9601,7 +9655,8 @@
             r.collapse(true);
           }
         }
-        return r && editorEl.contains(r.startContainer) ? r : null;
+        if (!r || !editorEl.contains(r.startContainer) || r.startContainer === editorEl) return null;
+        return r;
       } catch (err) { return null; }
     }
 
@@ -9644,7 +9699,7 @@
 
       // Ближайшая строка текста в радиусе 60px по вертикали.
       for (let dy = 0; dy <= 60; dy += 4) {
-        const signs = dy === 0 ? [1] : [-1, 1];
+        const signs = dy === 0 ? [1] : [1, -1];
         for (const sign of signs) {
           const r = caretRangeFromPointSafe(e.clientX, e.clientY + sign * dy);
           if (r) {
@@ -9657,7 +9712,35 @@
           }
         }
       }
-      return false;
+
+      // Клик под или сбоку от изображения, когда ниже текста нет: создаём обычный абзац
+      // сразу после ближайшего изображения — в нём можно печатать и выделять текст.
+      const images = getAllContentImages();
+      let anchorImg = null;
+      for (const img of images) {
+        const r = img.getBoundingClientRect();
+        if (r.bottom <= e.clientY + 30 && (!anchorImg || r.bottom > anchorImg.getBoundingClientRect().bottom)) anchorImg = img;
+      }
+      let insertBeforeNode = anchorImg ? anchorImg.nextSibling : null;
+      if (!anchorImg) {
+        const blocks = Array.from(editorEl.childNodes).filter(n => n !== drawCanvas && !isServiceFlowNode(n));
+        const last = blocks[blocks.length - 1];
+        if (last && nodeFlowRect(last).bottom > e.clientY + 40) return false;
+      }
+      let p = insertBeforeNode;
+      while (p && p.nodeType === 1 && (p.tagName === 'BR' || p.id === 'drawing-canvas' ||
+             p.classList.contains('page-break-gap'))) p = p.nextSibling;
+      if (!p || p.nodeType !== 1 || p.tagName !== 'P') {
+        p = document.createElement('p');
+        p.innerHTML = '<br>';
+        let before = insertBeforeNode;
+        while (before && before.nodeType === 1 && (before.tagName === 'BR' || before.id === 'drawing-canvas' ||
+               before.classList.contains('page-break-gap'))) before = before.nextSibling;
+        editorEl.insertBefore(p, before);
+      }
+      e.preventDefault();
+      setCaretAtStart(p);
+      return true;
     }
 
     function setupTableInteraction() {
@@ -10096,7 +10179,7 @@
 
           // При прокрутке во время перетаскивания изображение продолжает двигаться вместе с курсором.
           const onScroll = () => {
-            if (!moved || !scrollArea) return;
+            if (!moved || !scrollArea || appState.strictImageBounds) return;
             const delta = scrollArea.scrollTop - lastScrollTop;
             lastScrollTop = scrollArea.scrollTop;
             img.style.top = `${Math.round((parseFloat(img.style.top) || 0) + delta)}px`;
