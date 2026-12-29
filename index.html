@@ -3450,7 +3450,50 @@
       return { x: rect.left, y: rect.top };
     }
 
+    // Ограничиваем размер вставляемых изображений, чтобы один скриншот не вешал лист
+    // (base64 попадает в DOM, историю и локальное хранение).
+    const MAX_IMAGE_DATA_CHARS = 1_200_000;
+    const MAX_IMAGE_SIDE = 1600;
+    let insertingImageBusy = false;
+
+    function normalizeImageData(src, callback) {
+      if (!src || !src.startsWith('data:image/') || src.length <= MAX_IMAGE_DATA_CHARS) {
+        callback(src);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+          const w = Math.max(1, Math.round((img.naturalWidth || 320) * scale));
+          const h = Math.max(1, Math.round((img.naturalHeight || 240) * scale));
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          cv.getContext('2d').drawImage(img, 0, 0, w, h);
+          let out = cv.toDataURL('image/jpeg', 0.82);
+          if (out.length > MAX_IMAGE_DATA_CHARS) out = cv.toDataURL('image/jpeg', 0.55);
+          callback(out.length < src.length ? out : src);
+        } catch (err) { callback(src); }
+      };
+      img.onerror = () => callback(src);
+      img.src = src;
+    }
+
     function insertImageFromData(imgData, coords = null) {
+      if (!imgData || !imgData.src || insertingImageBusy) return;
+      insertingImageBusy = true;
+      normalizeImageData(imgData.src, (safeSrc) => {
+        try {
+          insertImageFromDataNow(Object.assign({}, imgData, { src: safeSrc }), coords);
+        } catch (err) {
+          console.warn('Не удалось вставить изображение:', err);
+        } finally {
+          insertingImageBusy = false;
+        }
+      });
+    }
+
+    function insertImageFromDataNow(imgData, coords = null) {
       if (!imgData || !imgData.src) return;
       // Сохраняем каретку до вставки, чтобы изображение не «приклеивало» её к себе
       const selBefore = window.getSelection();
@@ -6415,6 +6458,8 @@
       try {
         snap = captureSnapshot();
       } catch (err) { return; }
+      // Не держим в истории тяжёлые base64-снимки: 100 таких копий вешают вкладку.
+      if (snap.content && snap.content.length > 1_500_000) return;
       let serialized;
       try { serialized = JSON.stringify(snap); } catch (err) { return; }
       const last = globalHistory[globalHistoryIndex];
@@ -6423,7 +6468,7 @@
       globalHistory = globalHistory.slice(0, globalHistoryIndex + 1);
       historySerialized.set(snap, serialized);
       globalHistory.push(snap);
-      if (globalHistory.length > 100) globalHistory.shift();
+      if (globalHistory.length > 40) globalHistory.shift();
       globalHistoryIndex = globalHistory.length - 1;
     }
 
