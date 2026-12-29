@@ -1078,6 +1078,7 @@
             <div class="dropdown-option" onclick="devExport('tab')">Текущую вкладку в TXT</div>
             <div class="dropdown-option" onclick="devExport('titles')">Названия вкладок в TXT</div>
             <div class="border-t border-[#E1E5EA] my-1"></div>
+            <div class="dropdown-option" onclick="manualRestoreImages()">Восстановить расположение изображений</div>
             <div class="dropdown-option" onclick="openFindReplace()">Найти и заменить</div>
           </div>
           <div id="find-replace-panel" class="hidden fixed bg-white border border-[#E1E5EA] rounded-xl shadow-xl z-[71] w-[300px] p-3" onclick="event.stopPropagation()">
@@ -1982,8 +1983,8 @@
       loadCustomFonts();
       setupSidebarResize();
       try { await loadDocumentFromUrlHash(); } catch (err) { console.warn('Загрузка вкладки из адреса не удалась:', err); }
-      try { if (appState.strictImageBounds) normalizeImagesForMode(true); } catch (err) {}
       try { initTabVisitHistory(); } catch (err) {}
+      try { await restoreOriginalImagePositions(); } catch (err) {}
       // Нативные подчёркивания отключаем только когда рисуем свои через Highlight API.
       editorEl.spellcheck = !spellSupportsHighlight;
       scheduleSpellHighlight();
@@ -9159,6 +9160,95 @@
       }
     }
 
+    // Восстановление прежнего свободного расположения изображений из сохранённых снимков.
+    // Ищем самую свежую копию документа, где у картинок были абсолютные координаты,
+    // и переносим их на текущие картинки (по src, затем по порядку).
+    async function restoreOriginalImagePositions() {
+      const contents = [];
+      const collectFromState = (st) => {
+        if (!st) return;
+        const tabs = [];
+        if (st.appState && Array.isArray(st.appState.tabs)) tabs.push(...st.appState.tabs);
+        if (Array.isArray(st.documentsLibrary)) {
+          for (const d of st.documentsLibrary) {
+            if (d && d.state && Array.isArray(d.state.tabs)) tabs.push(...d.state.tabs);
+          }
+        }
+        for (const t of tabs) if (t && typeof t.content === 'string') contents.push(t.content);
+      };
+      for (const snap of (globalHistory || [])) {
+        if (snap && snap.content) contents.push(snap.content);
+      }
+      for (const key of [PERSISTENCE_MAIN_ID, PERSISTENCE_BACKUP_ID]) {
+        try { collectFromState(await idbReadPersistence(key)); } catch (err) {}
+      }
+      for (const key of [PERSISTENCE_KEY, PERSISTENCE_BACKUP_KEY]) {
+        try {
+          const raw = localStorage.getItem(key);
+          if (raw) collectFromState(JSON.parse(raw));
+        } catch (err) {}
+      }
+
+      const absCount = (html) => {
+        if (!html || !/position\s*:\s*absolute/i.test(html)) return 0;
+        const holder = document.createElement('div');
+        holder.innerHTML = html || '';
+        return Array.from(holder.querySelectorAll('img')).filter(im => {
+          const st = im.getAttribute('style') || '';
+          return /position\s*:\s*absolute/i.test(st) && /\bleft\s*:/i.test(st) && /\btop\s*:/i.test(st);
+        }).length;
+      };
+
+      let bestHtml = null;
+      let bestScore = absCount(editorEl.innerHTML);
+      for (const html of contents) {
+        if (!html || html === editorEl.innerHTML) continue;
+        const s = absCount(html);
+        if (s > bestScore) { bestScore = s; bestHtml = html; }
+      }
+      if (!bestHtml) return 0;
+
+      const holder = document.createElement('div');
+      holder.innerHTML = bestHtml;
+      const savedImgs = Array.from(holder.querySelectorAll('img')).filter(im =>
+        /position\s*:\s*absolute/i.test(im.getAttribute('style') || '') && /\bleft\s*:/i.test(im.getAttribute('style') || '')
+      );
+      const currentImgs = getAllContentImages();
+      const used = new Set();
+      const matchedSaved = new Set();
+      let restored = 0;
+      const applyPos = (sim, target) => {
+        used.add(target);
+        const st = sim.style;
+        ['position', 'left', 'top', 'zIndex', 'width', 'height', 'margin', 'transform', 'transformOrigin'].forEach(prop => {
+          if (st[prop]) target.style[prop] = st[prop];
+        });
+        if (sim.dataset.rotation) target.dataset.rotation = sim.dataset.rotation;
+        restored++;
+      };
+      savedImgs.forEach(sim => {
+        const target = currentImgs.find(im => !used.has(im) && im.getAttribute('src') === sim.getAttribute('src'));
+        if (target) { matchedSaved.add(sim); applyPos(sim, target); }
+      });
+      // Если src изменился (например, картинка была уменьшена), совмещаем по порядку.
+      const freeCurrent = currentImgs.filter(im => !used.has(im));
+      savedImgs.filter(sim => !matchedSaved.has(sim)).forEach((sim, i) => {
+        if (freeCurrent[i]) applyPos(sim, freeCurrent[i]);
+      });
+      if (!restored) return 0;
+      editorEl.querySelectorAll('.image-flow-placeholder').forEach(ph => ph.remove());
+      applyLayerStacking();
+      syncCurrentTabContent();
+      scheduleSave();
+      return restored;
+    }
+
+    async function manualRestoreImages() {
+      document.getElementById('dev-export-menu')?.classList.add('hidden');
+      const n = await restoreOriginalImagePositions();
+      showToast(n ? `Восстановлено изображений: ${n}` : 'Сохранённых позиций изображений не найдено');
+    }
+
     function applyStrictImageBounds() {
       if (!editorEl) return;
       const enabled = !!appState.strictImageBounds;
@@ -9169,9 +9259,15 @@
 
     function toggleStrictImageBounds(enabled) {
       appState.strictImageBounds = !!enabled;
-      normalizeImagesForMode(!!enabled);
+      if (!enabled) {
+        // Сбрасываем только сдвиг от перетаскивания в режиме коллизии.
+        // position/left/top не трогаем: прежнее свободное расположение вернётся само.
+        getAllContentImages().forEach(img => {
+          img.style.marginLeft = '';
+          delete img.dataset.collisionShiftX;
+        });
+      }
       applyStrictImageBounds();
-      scheduleEditFlush();
       scheduleSave();
     }
 
