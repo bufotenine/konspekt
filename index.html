@@ -8708,7 +8708,8 @@
         scheduleSpellHighlight();
       });
 
-      // Клик по краевым полям листа не должен оставлять каретку у самого края.
+      // Клик справа/слева от текста: каретка встаёт на ту строку, на которую указали,
+      // а не в первую/последнюю строку документа.
       editorEl.addEventListener('mousedown', (e) => {
         if (e.target !== editorEl) return;
         const rect = editorEl.getBoundingClientRect();
@@ -8719,23 +8720,14 @@
         const x = e.clientX - rect.left;
         const y = e.clientY - rect.top;
         if (x >= padL && x <= rect.width - padR && y >= padT) return;
+        const r = caretAtNearestLine(e.clientX, e.clientY);
+        if (!r) return;
         e.preventDefault();
-        const walker = document.createTreeWalker(editorEl, NodeFilter.SHOW_TEXT);
-        let first = null, last = null, node;
-        while ((node = walker.nextNode())) {
-          if (!node.textContent.trim()) continue;
-          if (!first) first = node;
-          last = node;
-        }
-        const target = y < rect.height / 2 ? first : last;
-        if (target) {
-          const r = document.createRange();
-          r.setStart(target, 0);
-          r.collapse(true);
-          const sel = window.getSelection();
-          sel.removeAllRanges();
-          sel.addRange(r);
-        }
+        e.stopPropagation();
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(r);
+        try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
       });
 
       editorEl.addEventListener('keydown', (e) => {
@@ -9858,6 +9850,41 @@
       return p;
     }
 
+    // Ищет каретку на строке, ближайшей к точке клика (включая клики справа от текста).
+    function caretAtNearestLine(x, y) {
+      const sr = editorEl.getBoundingClientRect();
+      const cs = getComputedStyle(editorEl);
+      const padR = parseFloat(cs.paddingRight) || 0;
+      const padL = parseFloat(cs.paddingLeft) || 0;
+      // Заводим точку поиска внутрь текстовой области, чтобы даже клик у самого края листа
+      // возвращал конец нужной строки, а не первую строку документа.
+      const probeX = Math.max(sr.left + padL + 1, Math.min(x, sr.right - padR - 2));
+      for (let dy = 0; dy <= 140; dy += 2) {
+        const ys = dy === 0 ? [y] : [y - dy, y + dy];
+        for (const py of ys) {
+          const r = caretRangeFromPointSafe(probeX, py);
+          if (r) return r;
+        }
+      }
+      // Резерв: геометрически находим ближайший по вертикали блок и ставим каретку в его конец.
+      const blocks = Array.from(editorEl.childNodes).filter(n => n !== drawCanvas && !isServiceFlowNode(n));
+      let best = null, bestDist = Infinity;
+      for (const b of blocks) {
+        let r;
+        try { r = nodeFlowRect(b); } catch (err) { continue; }
+        const dist = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0);
+        if (dist < bestDist) { bestDist = dist; best = b; }
+      }
+      if (!best || bestDist > 220) return null;
+      const rg = document.createRange();
+      const walker = document.createTreeWalker(best, NodeFilter.SHOW_TEXT);
+      let last = null, node;
+      while ((node = walker.nextNode())) if (node.textContent.length) last = node;
+      if (last) { rg.setStart(last, last.textContent.length); rg.collapse(true); }
+      else { rg.selectNodeContents(best); rg.collapse(false); }
+      return rg;
+    }
+
     function placeCaretGenerously(e) {
       if (e.button !== 0 || editorMode === 'draw' || textPlacementArmed) return false;
       const t = e.target;
@@ -9866,7 +9893,7 @@
       ));
       if (!blankTarget) return false;
       const sr = editorEl.getBoundingClientRect();
-      if (e.clientX < sr.left || e.clientX > sr.right) return false;
+      if (e.clientX < sr.left - 80 || e.clientX > sr.right + 80) return false;
 
       // Ниже таблицы (до 110px) — каретка в строку сразу после таблицы.
       for (const tbl of editorEl.querySelectorAll('table')) {
@@ -9879,20 +9906,15 @@
         }
       }
 
-      // Ближайшая строка текста в радиусе 60px по вертикали.
-      for (let dy = 0; dy <= 60; dy += 4) {
-        const signs = dy === 0 ? [1] : [1, -1];
-        for (const sign of signs) {
-          const r = caretRangeFromPointSafe(e.clientX, e.clientY + sign * dy);
-          if (r) {
-            e.preventDefault();
-            const sel = window.getSelection();
-            sel.removeAllRanges();
-            sel.addRange(r);
-            try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
-            return true;
-          }
-        }
+      // Ближайшая строка текста в радиусе до 140px по вертикали (включая клики справа от текста).
+      const r = caretAtNearestLine(e.clientX, e.clientY);
+      if (r) {
+        e.preventDefault();
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(r);
+        try { editorEl.focus({ preventScroll: true }); } catch (err) { editorEl.focus(); }
+        return true;
       }
 
       // Клик под или сбоку от изображения, когда ниже текста нет: создаём обычный абзац
