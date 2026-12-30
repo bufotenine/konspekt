@@ -1442,8 +1442,8 @@
     </div>
   </div>
 
-  <div id="tab-emoji-popover" class="hidden fixed bg-white border border-[#E1E5EA] rounded-2xl shadow-xl z-50 w-[344px] overflow-hidden" onclick="event.stopPropagation()">
-    <div class="flex items-center justify-between px-3 pt-2.5 pb-1.5">
+  <div id="tab-emoji-popover" class="hidden absolute bg-white border border-[#E1E5EA] rounded-2xl shadow-xl z-50 w-[344px] overflow-hidden" onclick="event.stopPropagation()">
+    <div id="tab-emoji-header" class="flex items-center justify-between px-3 pt-2.5 pb-1.5 cursor-move select-none">
       <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#444746]">Значок вкладки</span>
       <button type="button" onclick="hideTabEmojiPicker()" title="Закрыть" class="w-6 h-6 rounded-full hover:bg-[#F1F3F4] flex items-center justify-center text-[#444746] cursor-pointer">
         <span class="material-symbols-outlined text-[16px]">close</span>
@@ -3355,7 +3355,7 @@
       const width = pop.offsetWidth || 300;
       const height = pop.offsetHeight || 380;
       pop.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width))}px`;
-      pop.style.top = `${Math.max(8, Math.min(window.innerHeight - height - 8, rect.bottom + 6))}px`;
+      pop.style.top = `${clampPopoverTop(rect.bottom + 6, height)}px`;
     }
 
     function hideLayersPanel() {
@@ -4044,9 +4044,14 @@
       if (!pop) return;
       // Position near the editor area (center-ish)
       const editorRect = editorEl.getBoundingClientRect();
-      pop.style.left = `${Math.max(8, Math.min(window.innerWidth - 344, editorRect.left + editorRect.width / 2 - 172))}px`;
-      pop.style.top = `${Math.max(8, Math.min(window.innerHeight - 340, editorRect.top + 60))}px`;
       pop.classList.remove('hidden');
+      const caret = getCaretScreenPoint();
+      if (caret) {
+        setEmojiPopoverAnchor(caret.x + 12, caret.y - 8, document.getElementById('editor-scroll-area'));
+      } else {
+        setEmojiPopoverAnchor(editorRect.left + editorRect.width / 2 - 172, editorRect.top + 60, document.getElementById('editor-scroll-area'));
+      }
+      positionEmojiPopover();
       // Mark that this is for editor insertion
       pop.dataset.insertTarget = 'editor';
       resetTabEmojiSearch();
@@ -6753,6 +6758,80 @@
 
     document.addEventListener('wheel', () => hideTabActionMenu(), { passive: true });
 
+    // Не даём панели слоёв заезжать на верхнюю панель инструментов.
+    function clampPopoverTop(top, height) {
+      const chrome = document.getElementById('top-chrome');
+      const minTop = chrome ? chrome.getBoundingClientRect().bottom + 8 : 8;
+      const maxTop = Math.max(minTop, window.innerHeight - (height || 340) - 8);
+      return Math.round(Math.max(minTop, Math.min(maxTop, top)));
+    }
+
+    // Окно эмодзи привязано к месту в документе и едет вместе с прокруткой,
+    // как контекстное меню по ПКМ (без фиксации на экране и без clamp).
+    let emojiPopoverAnchor = null;
+    let emojiPopoverDragging = false;
+    function setEmojiPopoverAnchor(viewportX, viewportY, scrollEl) {
+      const sa = scrollEl || document.getElementById('editor-scroll-area');
+      const sr = sa ? sa.getBoundingClientRect() : { left: 0, top: 0 };
+      emojiPopoverAnchor = {
+        scrollEl: sa,
+        x: viewportX - sr.left + (sa ? sa.scrollLeft : 0),
+        y: viewportY - sr.top + (sa ? sa.scrollTop : 0)
+      };
+    }
+
+    function positionEmojiPopover() {
+      if (emojiPopoverDragging) return;
+      const pop = document.getElementById('tab-emoji-popover');
+      if (!pop || pop.classList.contains('hidden') || !emojiPopoverAnchor) return;
+      const sa = emojiPopoverAnchor.scrollEl;
+      const sr = sa ? sa.getBoundingClientRect() : { left: 0, top: 0 };
+      pop.style.left = `${Math.round(sr.left + emojiPopoverAnchor.x - (sa ? sa.scrollLeft : 0))}px`;
+      pop.style.top = `${Math.round(sr.top + emojiPopoverAnchor.y - (sa ? sa.scrollTop : 0))}px`;
+    }
+
+    for (const id of ['editor-scroll-area', 'tabs-list-container']) {
+      document.getElementById(id)?.addEventListener('scroll', positionEmojiPopover, { passive: true });
+    }
+    window.addEventListener('scroll', positionEmojiPopover, { passive: true });
+    window.addEventListener('resize', positionEmojiPopover);
+
+    // Перетаскивание окна за любой участок заголовка, кроме кнопки закрытия.
+    (function setupEmojiPopoverDrag() {
+      const pop = document.getElementById('tab-emoji-popover');
+      const header = document.getElementById('tab-emoji-header');
+      if (!pop || !header) return;
+      let drag = null;
+      const onMove = (ev) => {
+        if (!drag) return;
+        pop.style.left = `${Math.round(drag.left + ev.clientX - drag.startX)}px`;
+        pop.style.top = `${Math.round(drag.top + ev.clientY - drag.startY)}px`;
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        if (!drag) return;
+        const scrollEl = drag.scrollEl;
+        emojiPopoverDragging = false;
+        setEmojiPopoverAnchor(parseFloat(pop.style.left) || 0, parseFloat(pop.style.top) || 0, scrollEl);
+        drag = null;
+      };
+      header.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || e.target.closest('button')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const r = pop.getBoundingClientRect();
+        emojiPopoverDragging = true;
+        drag = {
+          startX: e.clientX, startY: e.clientY,
+          left: r.left, top: r.top,
+          scrollEl: emojiPopoverAnchor ? emojiPopoverAnchor.scrollEl : null
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+    })();
+
     function openTabEmojiPicker(tabId, anchorEl) {
       const pop = document.getElementById('tab-emoji-popover');
       if (!pop) return;
@@ -6770,10 +6849,15 @@
       pop.classList.remove('hidden');
       detectEmojiSearchLayoutFromApi();
       requestAnimationFrame(() => tabEmojiSearchInput?.focus());
-      const width = pop.offsetWidth || 344;
-      const height = pop.offsetHeight || 340;
-      pop.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, rect.left))}px`;
-      pop.style.top = `${Math.max(8, Math.min(window.innerHeight - height - 8, rect.bottom + 4))}px`;
+      // Открываем окно справа от строки вкладки (а не у верха документа).
+      const row = anchorEl && typeof anchorEl.closest === 'function' ? anchorEl.closest('.tab-row') : null;
+      const rowRect = row ? row.getBoundingClientRect() : rect;
+      const sidebar = document.getElementById('left-sidebar');
+      const sidebarRight = sidebar ? sidebar.getBoundingClientRect().right : 0;
+      const anchorX = Math.max(rowRect.right + 8, sidebarRight + 8);
+      const anchorY = rowRect.top - 6;
+      setEmojiPopoverAnchor(anchorX, anchorY, document.getElementById('tabs-list-container'));
+      positionEmojiPopover();
     }
 
     function hideTabEmojiPicker() {
@@ -6782,6 +6866,7 @@
         pop.classList.add('hidden');
         pop.dataset.insertTarget = '';
       }
+      emojiPopoverAnchor = null;
       tabEmojiPickerTargetId = null;
     }
 
