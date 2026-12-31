@@ -515,7 +515,13 @@
     #document-sheet li.list-cancelled::marker { content: none !important; }
 
     /* Все точки маркированного списка одинакового размера и цвета, включая вложенные. */
-    #document-sheet li::marker { font-size: 1em !important; line-height: inherit !important; color: #1F1F1F !important; }
+    /* Маркеры списков всегда обычным текстовым шрифтом: Noto Color Emoji даёт широкий пробел перед точкой. */
+    #document-sheet li::marker {
+      font-size: 1em !important;
+      line-height: inherit !important;
+      color: #1F1F1F !important;
+      font-family: Arial, sans-serif !important;
+    }
     #document-sheet a { color: #0B57D0; text-decoration: underline; cursor: pointer; }
     /* Текст ячейки всегда поверх её фона */
     #document-sheet td, #document-sheet th { position: relative; }
